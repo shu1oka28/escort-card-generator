@@ -69,6 +69,18 @@ export function createGuestStore(deps = {}) {
     return apiKey;
   }
 
+  // ShareableState(Interface C)専用: GuestStoreの内部表現をそのまま公開しない
+  // 変換層を挟むための生アクセス。domain状態ガードは適用しない(一括置換のため)。
+  function exportRawState() {
+    return { apiKey, guests };
+  }
+
+  function replaceAllState(newState) {
+    apiKey = newState.apiKey ?? '';
+    guests = newState.guests ?? [];
+    persist();
+  }
+
   function addGuest() {
     const guest = createGuestEntity();
     guests = [...guests, guest];
@@ -164,6 +176,8 @@ export function createGuestStore(deps = {}) {
     setChecked,
     setApiKey,
     getApiKey,
+    exportRawState,
+    replaceAllState,
     checkUsage,
     issueBatch,
     updateTicket,
