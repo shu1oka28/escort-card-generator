@@ -1,0 +1,172 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { createGuestStore, InsufficientQuotaError } from '../src/domain/guestStore.js';
+import { GuestStateError } from '../src/domain/guest.js';
+
+function makeFakeRepo() {
+  let saved = null;
+  return {
+    load: () => saved,
+    save: vi.fn((state) => {
+      saved = state;
+    }),
+  };
+}
+
+function makeStore({ remaining = 1000, plan = 'free', issueImpl, updateImpl, revokeImpl } = {}) {
+  const repo = makeFakeRepo();
+  const checkUsage = vi.fn(async () => ({ count: 0, limit: 1000, remaining, resetDate: '', plan }));
+  const issueTicket =
+    issueImpl ?? vi.fn(async () => ({ serialNumber: 'SN-1', ticketUrl: 'https://example.test/1' }));
+  const updateTicket = updateImpl ?? vi.fn(async () => {});
+  const revokeTicket = revokeImpl ?? vi.fn(async () => {});
+
+  const store = createGuestStore({
+    load: repo.load,
+    save: repo.save,
+    checkUsage,
+    issueTicket,
+    updateTicket,
+    revokeTicket,
+  });
+  return { store, repo, checkUsage, issueTicket, updateTicket, revokeTicket };
+}
+
+describe('issueBatch', () => {
+  it('CI-3: 残り枠が対象件数に満たなければ何も発行せずエラーになる', async () => {
+    const { store, issueTicket } = makeStore({ remaining: 1 });
+    store.addGuest();
+    const g2 = store.addGuest();
+    store.setChecked(g2.id, true);
+    const g1 = store.getGuests()[0];
+    store.setChecked(g1.id, true);
+
+    await expect(store.issueBatch([g1.id, g2.id])).rejects.toBeInstanceOf(InsufficientQuotaError);
+    expect(issueTicket).not.toHaveBeenCalled();
+  });
+
+  it('TO-B/CI-9/CI-10: 途中で失敗したら成功済みはIssuedのまま残り、失敗以降はDraftのまま中断する', async () => {
+    let call = 0;
+    const issueImpl = vi.fn(async () => {
+      call += 1;
+      if (call === 2) throw new Error('network down');
+      return { serialNumber: `SN-${call}`, ticketUrl: `https://example.test/${call}` };
+    });
+    const { store } = makeStore({ remaining: 10, issueImpl });
+
+    const g1 = store.addGuest();
+    const g2 = store.addGuest();
+    const g3 = store.addGuest();
+    [g1, g2, g3].forEach((g) => store.setChecked(g.id, true));
+
+    const result = await store.issueBatch([g1.id, g2.id, g3.id]);
+
+    expect(result.succeeded).toEqual([g1.id]);
+    expect(result.failed.id).toBe(g2.id);
+    expect(store.getGuest(g1.id).state).toBe('issued');
+    expect(store.getGuest(g2.id).state).toBe('draft');
+    expect(store.getGuest(g3.id).state).toBe('draft');
+  });
+
+  it('再実行時は成功済み(Issued)をスキップし、残りだけ処理対象にする(続きから再開)', async () => {
+    const { store, issueTicket } = makeStore({ remaining: 10 });
+    const g1 = store.addGuest();
+    const g2 = store.addGuest();
+    store.setChecked(g1.id, true);
+    store.setChecked(g2.id, true);
+
+    await store.issueBatch([g1.id, g2.id]);
+    expect(issueTicket).toHaveBeenCalledTimes(2);
+
+    issueTicket.mockClear();
+    const result = await store.issueBatch([g1.id, g2.id]);
+    expect(issueTicket).not.toHaveBeenCalled();
+    expect(result.succeeded).toEqual([]);
+  });
+
+  it('チェックされていないguestは対象にならない', async () => {
+    const { store, issueTicket } = makeStore({ remaining: 10 });
+    store.addGuest();
+
+    const result = await store.issueBatch([store.getGuests()[0].id]);
+    expect(result.succeeded).toEqual([]);
+    expect(issueTicket).not.toHaveBeenCalled();
+  });
+});
+
+describe('updateTicket', () => {
+  it('CI-12/13: Draft状態のguestは更新できない', async () => {
+    const { store } = makeStore();
+    const g = store.addGuest();
+    await expect(store.updateTicket(g.id, { seat: 'A-1' })).rejects.toBeInstanceOf(GuestStateError);
+  });
+
+  it('CI-16: PUT失敗時、ローカルのフィールドは更新前のまま保持される', async () => {
+    const updateImpl = vi.fn(async () => {
+      throw new Error('put failed');
+    });
+    const { store } = makeStore({ updateImpl });
+    const g = store.addGuest();
+    store.setChecked(g.id, true);
+    await store.issueBatch([g.id]);
+
+    await expect(store.updateTicket(g.id, { seat: 'NEW-SEAT' })).rejects.toThrow('put failed');
+    expect(store.getGuest(g.id).seat).not.toBe('NEW-SEAT');
+  });
+
+  it('成功時はローカルのフィールドが更新される', async () => {
+    const { store } = makeStore();
+    const g = store.addGuest();
+    store.setChecked(g.id, true);
+    await store.issueBatch([g.id]);
+
+    const updated = await store.updateTicket(g.id, { seat: 'NEW-SEAT' });
+    expect(updated.seat).toBe('NEW-SEAT');
+    expect(store.getGuest(g.id).seat).toBe('NEW-SEAT');
+  });
+});
+
+describe('revokeTicket', () => {
+  it('CI-18: confirmedがtrueでなければAPI呼び出し自体が行われない', async () => {
+    const { store, revokeTicket } = makeStore();
+    const g = store.addGuest();
+    store.setChecked(g.id, true);
+    await store.issueBatch([g.id]);
+
+    await expect(store.revokeTicket(g.id, false)).rejects.toBeInstanceOf(GuestStateError);
+    expect(revokeTicket).not.toHaveBeenCalled();
+  });
+
+  it('confirmed=trueならRevokedへ遷移し、serialNumberは保持される', async () => {
+    const { store } = makeStore();
+    const g = store.addGuest();
+    store.setChecked(g.id, true);
+    await store.issueBatch([g.id]);
+    const serialNumber = store.getGuest(g.id).serialNumber;
+
+    const revoked = await store.revokeTicket(g.id, true);
+    expect(revoked.state).toBe('revoked');
+    expect(revoked.serialNumber).toBe(serialNumber);
+  });
+});
+
+describe('永続化', () => {
+  it('操作のたびにrepo.saveが呼ばれる', async () => {
+    const { store, repo } = makeStore();
+    store.addGuest();
+    expect(repo.save).toHaveBeenCalled();
+  });
+
+  it('保存済み状態から復元できる', () => {
+    const savedState = { apiKey: 'key-1', guests: [{ id: 'g1', state: 'draft', name: '山田' }] };
+    const store = createGuestStore({
+      load: () => savedState,
+      save: vi.fn(),
+      checkUsage: vi.fn(),
+      issueTicket: vi.fn(),
+      updateTicket: vi.fn(),
+      revokeTicket: vi.fn(),
+    });
+    expect(store.getApiKey()).toBe('key-1');
+    expect(store.getGuests()).toHaveLength(1);
+  });
+});
