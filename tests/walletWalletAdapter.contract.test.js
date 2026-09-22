@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createGuest } from '../src/domain/guest.js';
+import { createEventSettings } from '../src/domain/eventSettings.js';
 import {
   buildPassPayload,
   isProPlan,
@@ -14,44 +15,135 @@ import {
 function sampleGuest(overrides = {}) {
   return {
     ...createGuest(),
-    name: '田中太郎',
-    seat: 'A-1',
-    meetingTime: '10:00',
-    meetingPlace: '式場ロビー',
-    message: 'おめでとう!',
-    reservation: { requested: true },
-    stripImageDataUri: 'data:image/jpeg;base64,AAAA',
+    name: 'テストデータ',
+    seat: 'テーブル1',
+    meetingTime: '12:20',
+    backFieldEntries: [
+      { label: '着付け', value: '1/1 10:00 @ 衣装室' },
+      { label: 'メッセージ', value: 'おめでとう!' },
+    ],
+    stripImageDataUri: 'data:image/png;base64,AAAA',
     ...overrides,
   };
 }
 
-// TO-C: WalletWalletへのリクエストに氏名が含まれないこと(CI-6/CI-27)
-describe('CI-27: 氏名除外フィルタ', () => {
+function sampleEventSettings(overrides = {}) {
+  return {
+    ...createEventSettings(),
+    ceremonyStart: '13:30',
+    receptionStart: '14:30',
+    weddingDate: '1/1',
+    ...overrides,
+  };
+}
+
+// TO-C: WalletWalletへのリクエストに氏名が含まれないこと(CI-27/CI-40)
+describe('CI-27/CI-40: 氏名除外フィルタ', () => {
   it('氏名フィールドの値がリクエストボディのどこにも出現しない', () => {
-    const payload = buildPassPayload(sampleGuest(), { isPro: true });
+    const guest = sampleGuest();
+    const payload = buildPassPayload(guest, sampleEventSettings(), { isPro: true });
     const serialized = JSON.stringify(payload);
-    expect(serialized).not.toContain('田中太郎');
+    expect(serialized).not.toContain(guest.name);
   });
 
-  it('席・集合時刻・集合場所は含まれる', () => {
-    const payload = buildPassPayload(sampleGuest(), { isPro: true });
+  it('テーブル・集合時刻・挙式開始・披露宴開始・backFieldEntryは含まれる', () => {
+    const payload = buildPassPayload(sampleGuest(), sampleEventSettings(), { isPro: true });
     const serialized = JSON.stringify(payload);
-    expect(serialized).toContain('A-1');
-    expect(serialized).toContain('10:00');
-    expect(serialized).toContain('式場ロビー');
+    expect(serialized).toContain('テーブル1');
+    expect(serialized).toContain('12:20');
+    expect(serialized).toContain('13:30');
+    expect(serialized).toContain('14:30');
+    expect(serialized).toContain('衣装室');
   });
 });
 
-// CI-4/CI-28: Free相当では写真フィールドを含めない
-describe('CI-28: プランに応じた写真フィールドの出し分け', () => {
-  it('Pro相当ではstripURLを含む', () => {
-    const payload = buildPassPayload(sampleGuest(), { isPro: true });
-    expect(payload.stripURL).toBe('data:image/jpeg;base64,AAAA');
+describe('CI-35: logoText/organizationNameの自動生成', () => {
+  it('日付のみから生成し、直接指定できない', () => {
+    const payload = buildPassPayload(sampleGuest(), sampleEventSettings(), { isPro: true });
+    expect(payload.logoText).toBe('1/1 Escort Card');
+    expect(payload.organizationName).toBe('1/1 Wedding Party');
+  });
+});
+
+describe('CI-37: primaryFieldsは使わない', () => {
+  it('payloadにprimaryFieldsキーが存在しない', () => {
+    const payload = buildPassPayload(sampleGuest(), sampleEventSettings(), { isPro: true });
+    expect(payload.primaryFields).toBeUndefined();
+  });
+});
+
+describe('CI-38: secondaryFieldsは4項目・この順序', () => {
+  it('集合時刻・挙式開始・披露宴開始・テーブルの順', () => {
+    const payload = buildPassPayload(sampleGuest(), sampleEventSettings(), { isPro: true });
+    expect(payload.secondaryFields).toEqual([
+      { label: '集合時刻', value: '12:20' },
+      { label: '挙式開始', value: '13:30' },
+      { label: '披露宴開始', value: '14:30' },
+      { label: 'テーブル', value: 'テーブル1' },
+    ]);
+  });
+});
+
+describe('CI-39: backFieldsはbackFieldEntriesをそのまま変換', () => {
+  it('changeMessageは付与しない', () => {
+    const payload = buildPassPayload(sampleGuest(), sampleEventSettings(), { isPro: true });
+    expect(payload.backFields).toEqual([
+      { label: '着付け', value: '1/1 10:00 @ 衣装室' },
+      { label: 'メッセージ', value: 'おめでとう!' },
+    ]);
+    payload.backFields.forEach((field) => expect(field.changeMessage).toBeUndefined());
+  });
+});
+
+describe('CI-36: color/colorPresetの出し分け', () => {
+  it('Free相当は常にcolorPreset、colorは送らない', () => {
+    const payload = buildPassPayload(
+      sampleGuest(),
+      sampleEventSettings({ color: '#ea580c' }),
+      { isPro: false }
+    );
+    expect(payload.colorPreset).toBe('red');
+    expect(payload.color).toBeUndefined();
   });
 
-  it('Free相当ではstripURLを含まない', () => {
-    const payload = buildPassPayload(sampleGuest(), { isPro: false });
+  it('Pro相当でcolorが設定されていればcolorのみ送る', () => {
+    const payload = buildPassPayload(
+      sampleGuest(),
+      sampleEventSettings({ color: '#ea580c' }),
+      { isPro: true }
+    );
+    expect(payload.color).toBe('#ea580c');
+    expect(payload.colorPreset).toBeUndefined();
+  });
+
+  it('Pro相当でもcolor未設定ならcolorPresetを送る', () => {
+    const payload = buildPassPayload(sampleGuest(), sampleEventSettings({ color: '' }), {
+      isPro: true,
+    });
+    expect(payload.colorPreset).toBe('red');
+    expect(payload.color).toBeUndefined();
+  });
+});
+
+// CI-41/CI-42: Free相当では画像系フィールド(strip/logo/icon)を一切含めない
+describe('CI-41/CI-42: プランに応じた画像フィールドの出し分け', () => {
+  const eventSettingsWithImages = sampleEventSettings({
+    logoImageDataUri: 'data:image/png;base64,LOGO',
+    iconImageDataUri: 'data:image/png;base64,ICON',
+  });
+
+  it('Pro相当ではstrip/logo/iconすべて含む', () => {
+    const payload = buildPassPayload(sampleGuest(), eventSettingsWithImages, { isPro: true });
+    expect(payload.stripURL).toBe('data:image/png;base64,AAAA');
+    expect(payload.logoURL).toBe('data:image/png;base64,LOGO');
+    expect(payload.iconURL).toBe('data:image/png;base64,ICON');
+  });
+
+  it('Free相当ではstrip/logo/iconすべて含まない', () => {
+    const payload = buildPassPayload(sampleGuest(), eventSettingsWithImages, { isPro: false });
     expect(payload.stripURL).toBeUndefined();
+    expect(payload.logoURL).toBeUndefined();
+    expect(payload.iconURL).toBeUndefined();
   });
 });
 
@@ -85,7 +177,7 @@ describe('API呼び出し', () => {
       json: async () => ({ serialNumber: 'SN-1', shareUrl: 'https://example.test/t/1' }),
     });
 
-    const result = await issueTicket(sampleGuest(), { apiKey: 'key', isPro: true });
+    const result = await issueTicket(sampleGuest(), sampleEventSettings(), { apiKey: 'key', isPro: true });
 
     expect(result).toEqual({ serialNumber: 'SN-1', ticketUrl: 'https://example.test/t/1' });
     const [url, options] = global.fetch.mock.calls[0];
@@ -98,7 +190,7 @@ describe('API呼び出し', () => {
     global.fetch.mockResolvedValue({ ok: true, json: async () => ({}) });
     const guest = { ...sampleGuest(), serialNumber: 'SN-1' };
 
-    await updateTicket(guest, { apiKey: 'key', isPro: true });
+    await updateTicket(guest, sampleEventSettings(), { apiKey: 'key', isPro: true });
 
     const [url, options] = global.fetch.mock.calls[0];
     expect(url).toContain('/api/passes/SN-1');
@@ -135,16 +227,16 @@ describe('API呼び出し', () => {
     abortError.name = 'AbortError';
     global.fetch.mockRejectedValue(abortError);
 
-    await expect(issueTicket(sampleGuest(), { apiKey: 'key', isPro: true })).rejects.toBeInstanceOf(
-      WalletWalletTimeoutError
-    );
+    await expect(
+      issueTicket(sampleGuest(), sampleEventSettings(), { apiKey: 'key', isPro: true })
+    ).rejects.toBeInstanceOf(WalletWalletTimeoutError);
   });
 
   it('非OKレスポンスはWalletWalletApiErrorになる', async () => {
     global.fetch.mockResolvedValue({ ok: false, status: 429, text: async () => 'rate limited' });
 
-    await expect(issueTicket(sampleGuest(), { apiKey: 'key', isPro: true })).rejects.toBeInstanceOf(
-      WalletWalletApiError
-    );
+    await expect(
+      issueTicket(sampleGuest(), sampleEventSettings(), { apiKey: 'key', isPro: true })
+    ).rejects.toBeInstanceOf(WalletWalletApiError);
   });
 });

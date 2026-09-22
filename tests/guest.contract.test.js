@@ -93,9 +93,12 @@ describe('CI-23/24/25: 複製の意味', () => {
     const original = createGuest();
     original.name = '田中太郎';
     original.seat = 'A-1';
+    original.backFieldEntries = [{ label: '着付け', value: '10:00 @ サロン' }];
     const copy = duplicateGuest(original);
     expect(copy.name).toBe('(copy) 田中太郎');
     expect(copy.seat).toBe('A-1');
     expect(copy.id).not.toBe(original.id);
+    expect(copy.backFieldEntries).toEqual(original.backFieldEntries);
+    expect(copy.backFieldEntries).not.toBe(original.backFieldEntries);
   });
 });

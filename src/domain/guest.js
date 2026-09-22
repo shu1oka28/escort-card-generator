@@ -24,12 +24,11 @@ export function createGuest() {
     checked: false,
     name: '',
     seat: '',
-    message: '',
-    // 着付け/ヘアメイク予約の有無。予約がある場合の集合時刻・場所は
-    // meetingTime/meetingPlace(この招待客にとって最初の集合)をそのまま使う。
-    reservation: { requested: false },
+    // 集合時刻(ホテル到着時刻)。集合場所は常にホテルフロントで固定のため専用フィールドは持たない。
     meetingTime: '',
-    meetingPlace: '',
+    // backFields相当の自由入力リスト({label, value})。着付け予約・メッセージ等、
+    // 何を載せるかは新郎新婦が自由に決める(Q2-C/Q4-A/Q6-A)。
+    backFieldEntries: [],
     stripImageDataUri: null,
     serialNumber: null,
     ticketUrl: null,
@@ -102,10 +101,8 @@ export function duplicateGuest(guest) {
     ...createGuest(),
     name: guest.name ? `(copy) ${guest.name}` : '(copy)',
     seat: guest.seat,
-    message: guest.message,
-    reservation: { ...guest.reservation },
     meetingTime: guest.meetingTime,
-    meetingPlace: guest.meetingPlace,
+    backFieldEntries: guest.backFieldEntries.map((entry) => ({ ...entry })),
     stripImageDataUri: guest.stripImageDataUri,
   };
 }

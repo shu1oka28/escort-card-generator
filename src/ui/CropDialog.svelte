@@ -1,7 +1,7 @@
 <script>
-  import { computeCenteredCropRect, TARGET_ASPECT_RATIO, processStripImage } from '../media/imageProcessor.js';
+  import { computeCenteredCropRect, processImage } from '../media/imageProcessor.js';
 
-  let { file, onConfirm, onCancel } = $props();
+  let { file, profile, onConfirm, onCancel } = $props();
 
   let imageUrl = $state('');
   let naturalWidth = $state(0);
@@ -22,13 +22,13 @@
   function handleImageLoad(event) {
     naturalWidth = event.currentTarget.naturalWidth;
     naturalHeight = event.currentTarget.naturalHeight;
-    baseCrop = computeCenteredCropRect(naturalWidth, naturalHeight);
+    baseCrop = computeCenteredCropRect(naturalWidth, naturalHeight, profile.aspectRatio);
   }
 
   const cropRect = $derived.by(() => {
     if (!baseCrop) return null;
     const width = baseCrop.width / zoom;
-    const height = width / TARGET_ASPECT_RATIO;
+    const height = width / profile.aspectRatio;
     const maxX = Math.max(0, naturalWidth - width);
     const maxY = Math.max(0, naturalHeight - height);
     return { x: maxX * panX, y: maxY * panY, width, height };
@@ -52,7 +52,7 @@
     processing = true;
     errorMessage = '';
     try {
-      const dataUri = await processStripImage(file, cropRect);
+      const dataUri = await processImage(file, cropRect, profile);
       onConfirm(dataUri);
     } catch (err) {
       errorMessage = err.message ?? String(err);
@@ -63,7 +63,7 @@
 </script>
 
 <div class="crop-dialog">
-  <h3>写真のトリミング(推奨比率 3:1)</h3>
+  <h3>写真のトリミング(推奨比率 {profile.aspectRatio}:1)</h3>
   <div class="preview" style={previewStyle}>
     <img src={imageUrl} alt="" onload={handleImageLoad} />
     {#if cropRect}

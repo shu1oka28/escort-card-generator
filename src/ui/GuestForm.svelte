@@ -1,6 +1,7 @@
 <script>
   import { untrack } from 'svelte';
   import CropDialog from './CropDialog.svelte';
+  import { STRIP_PROFILE } from '../media/imageProcessor.js';
 
   let { app, guest } = $props();
 
@@ -39,6 +40,25 @@
     }
   }
 
+  // Q2-C/Q4-A: backFieldEntriesはラベル+自由記述の自由入力リスト
+  function addBackFieldEntry() {
+    commitField('backFieldEntries', [...draft.backFieldEntries, { label: '', value: '' }]);
+  }
+
+  function updateBackFieldEntry(index, field, value) {
+    const updated = draft.backFieldEntries.map((entry, i) =>
+      i === index ? { ...entry, [field]: value } : entry
+    );
+    commitField('backFieldEntries', updated);
+  }
+
+  function removeBackFieldEntry(index) {
+    commitField(
+      'backFieldEntries',
+      draft.backFieldEntries.filter((_, i) => i !== index)
+    );
+  }
+
   function handleFileSelected(event) {
     const file = event.currentTarget.files?.[0];
     if (file) {
@@ -65,10 +85,8 @@
       await app.updateTicket(guest.id, {
         name: draft.name,
         seat: draft.seat,
-        message: draft.message,
-        reservation: draft.reservation,
         meetingTime: draft.meetingTime,
-        meetingPlace: draft.meetingPlace,
+        backFieldEntries: draft.backFieldEntries,
         stripImageDataUri: draft.stripImageDataUri,
       });
     } catch (err) {
@@ -98,7 +116,7 @@
     />
   </label>
   <label>
-    席
+    テーブル
     <input
       value={draft.seat}
       oninput={(e) => commitField('seat', e.currentTarget.value)}
@@ -106,44 +124,40 @@
     />
   </label>
   <label>
-    集合時刻
+    集合時刻(ホテル到着時刻)
     <input
       value={draft.meetingTime}
       oninput={(e) => commitField('meetingTime', e.currentTarget.value)}
       disabled={isRevoked}
-      placeholder="例: 10:00"
+      placeholder="例: 11:00"
     />
   </label>
-  <label>
-    集合場所
-    <input
-      value={draft.meetingPlace}
-      oninput={(e) => commitField('meetingPlace', e.currentTarget.value)}
-      disabled={isRevoked}
-      placeholder="例: 式場ロビー"
-    />
-  </label>
-  <label>
-    メッセージ(任意)
-    <textarea
-      value={draft.message}
-      oninput={(e) => commitField('message', e.currentTarget.value)}
-      disabled={isRevoked}
-    ></textarea>
-  </label>
-  <label class="checkbox">
-    <input
-      type="checkbox"
-      checked={draft.reservation?.requested ?? false}
-      onchange={(e) => commitField('reservation', { requested: e.currentTarget.checked })}
-      disabled={isRevoked}
-    />
-    着付け/ヘアメイクの予約あり(集合時刻・場所を使用)
-  </label>
+
+  <fieldset class="back-field-entries">
+    <legend>裏面に表示する項目(自由入力)</legend>
+    {#each draft.backFieldEntries as entry, index (index)}
+      <div class="entry-row">
+        <input
+          value={entry.label}
+          oninput={(e) => updateBackFieldEntry(index, 'label', e.currentTarget.value)}
+          disabled={isRevoked}
+          placeholder="ラベル(例: 着付け)"
+        />
+        <input
+          value={entry.value}
+          oninput={(e) => updateBackFieldEntry(index, 'value', e.currentTarget.value)}
+          disabled={isRevoked}
+          placeholder="内容(例: 1/1 10:00 @ サロン)"
+        />
+        <button type="button" onclick={() => removeBackFieldEntry(index)} disabled={isRevoked}>削除</button>
+      </div>
+    {/each}
+    <button type="button" onclick={addBackFieldEntry} disabled={isRevoked}>+ 項目を追加</button>
+  </fieldset>
 
   {#if isPro}
     <label>
-      写真(strip image, 3:1にトリミングされます)
+      写真(strip image、{STRIP_PROFILE.aspectRatio}:1にトリミングされます)
       <input type="file" accept="image/*" onchange={handleFileSelected} disabled={isRevoked} />
     </label>
     {#if draft.stripImageDataUri}
@@ -152,7 +166,12 @@
   {/if}
 
   {#if showCropDialog && pendingFile}
-    <CropDialog file={pendingFile} onConfirm={handleCropConfirm} onCancel={handleCropCancel} />
+    <CropDialog
+      file={pendingFile}
+      profile={STRIP_PROFILE}
+      onConfirm={handleCropConfirm}
+      onCancel={handleCropCancel}
+    />
   {/if}
 
   {#if isIssued}
@@ -184,13 +203,21 @@
     font-size: 0.9rem;
     gap: 0.2rem;
   }
-  .checkbox {
-    flex-direction: row;
-    align-items: center;
-  }
-  input,
-  textarea {
+  input {
     padding: 0.4rem;
+  }
+  .back-field-entries {
+    border: 1px solid #ddd;
+    border-radius: 0.25rem;
+    padding: 0.5rem;
+  }
+  .entry-row {
+    display: flex;
+    gap: 0.4rem;
+    margin-bottom: 0.4rem;
+  }
+  .entry-row input {
+    flex: 1;
   }
   .strip-preview {
     max-width: 20rem;

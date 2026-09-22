@@ -1,6 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { createGuestStore, InsufficientQuotaError } from '../src/domain/guestStore.js';
+import {
+  createGuestStore,
+  InsufficientQuotaError,
+  IncompleteEventSettingsError,
+} from '../src/domain/guestStore.js';
 import { GuestStateError } from '../src/domain/guest.js';
+
+const COMPLETE_EVENT_SETTINGS = {
+  ceremonyStart: '13:30',
+  receptionStart: '14:30',
+  weddingDate: '12/19',
+};
 
 function makeFakeRepo() {
   let saved = null;
@@ -28,10 +38,32 @@ function makeStore({ remaining = 1000, plan = 'free', issueImpl, updateImpl, rev
     updateTicket,
     revokeTicket,
   });
+  store.updateEventSettings(COMPLETE_EVENT_SETTINGS);
   return { store, repo, checkUsage, issueTicket, updateTicket, revokeTicket };
 }
 
 describe('issueBatch', () => {
+  it('CI-34: EventSettingsが未完成なら何も発行せずエラーになる', async () => {
+    const repo = makeFakeRepo();
+    const checkUsage = vi.fn(async () => ({ count: 0, limit: 1000, remaining: 10, resetDate: '', plan: 'free' }));
+    const issueTicket = vi.fn(async () => ({ serialNumber: 'SN-1', ticketUrl: 'https://example.test/1' }));
+    const store = createGuestStore({
+      load: repo.load,
+      save: repo.save,
+      checkUsage,
+      issueTicket,
+      updateTicket: vi.fn(),
+      revokeTicket: vi.fn(),
+    });
+    // EventSettingsを設定しない(デフォルトは空)
+    const g = store.addGuest();
+    store.setChecked(g.id, true);
+
+    await expect(store.issueBatch([g.id])).rejects.toBeInstanceOf(IncompleteEventSettingsError);
+    expect(issueTicket).not.toHaveBeenCalled();
+    expect(checkUsage).not.toHaveBeenCalled();
+  });
+
   it('CI-3: 残り枠が対象件数に満たなければ何も発行せずエラーになる', async () => {
     const { store, issueTicket } = makeStore({ remaining: 1 });
     store.addGuest();
@@ -146,6 +178,22 @@ describe('revokeTicket', () => {
     const revoked = await store.revokeTicket(g.id, true);
     expect(revoked.state).toBe('revoked');
     expect(revoked.serialNumber).toBe(serialNumber);
+  });
+});
+
+describe('getEventSettings/updateEventSettings', () => {
+  it('CI-32/33: 常に単一のレコードとしてマージ・永続化される', () => {
+    const { store, repo } = makeStore();
+    store.updateEventSettings({ ceremonyStart: '13:00' });
+    store.updateEventSettings({ receptionStart: '14:00' });
+
+    expect(store.getEventSettings()).toMatchObject({
+      ceremonyStart: '13:00',
+      receptionStart: '14:00',
+    });
+    expect(repo.save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ eventSettings: expect.objectContaining({ ceremonyStart: '13:00' }) })
+    );
   });
 });
 

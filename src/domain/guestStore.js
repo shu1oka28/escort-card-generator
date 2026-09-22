@@ -7,6 +7,7 @@ import {
   assertCanUpdate,
   assertCanRevoke,
 } from './guest.js';
+import { createEventSettings, isEventSettingsComplete } from './eventSettings.js';
 import {
   issueTicket as apiIssueTicket,
   updateTicket as apiUpdateTicket,
@@ -20,6 +21,13 @@ export class InsufficientQuotaError extends Error {
   constructor(message) {
     super(message);
     this.name = 'InsufficientQuotaError';
+  }
+}
+
+export class IncompleteEventSettingsError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'IncompleteEventSettingsError';
   }
 }
 
@@ -37,12 +45,13 @@ export function createGuestStore(deps = {}) {
     save: deps.save ?? saveState,
   };
 
-  const initial = repo.load() ?? { apiKey: '', guests: [] };
+  const initial = repo.load() ?? { apiKey: '', guests: [], eventSettings: createEventSettings() };
   let apiKey = initial.apiKey ?? '';
   let guests = initial.guests ?? [];
+  let eventSettings = initial.eventSettings ?? createEventSettings();
 
   function persist() {
-    repo.save({ apiKey, guests });
+    repo.save({ apiKey, guests, eventSettings });
   }
 
   function getGuests() {
@@ -69,15 +78,28 @@ export function createGuestStore(deps = {}) {
     return apiKey;
   }
 
+  // CI-32/33: EventSettingsは常に単一のレコード。GuestStoreと同じ永続化リソースを
+  // 共有するため、書き手をGuestStore1つに保つ(別モジュールを作らない、Interface separation参照)。
+  function getEventSettings() {
+    return eventSettings;
+  }
+
+  function updateEventSettings(fields) {
+    eventSettings = { ...eventSettings, ...fields };
+    persist();
+    return eventSettings;
+  }
+
   // ShareableState(Interface C)専用: GuestStoreの内部表現をそのまま公開しない
   // 変換層を挟むための生アクセス。domain状態ガードは適用しない(一括置換のため)。
   function exportRawState() {
-    return { apiKey, guests };
+    return { apiKey, guests, eventSettings };
   }
 
   function replaceAllState(newState) {
     apiKey = newState.apiKey ?? '';
     guests = newState.guests ?? [];
+    eventSettings = newState.eventSettings ?? createEventSettings();
     persist();
   }
 
@@ -112,11 +134,18 @@ export function createGuestStore(deps = {}) {
   }
 
   // CI-3/CI-9/CI-10/CI-11a/CI-11b: 事前残高チェック→逐次発行→失敗(タイムアウト含む)時は中断。
+  // CI-34: EventSettingsの必須項目が空ならAPI呼び出し前にエラーにする。
   // 成功済みguestはIssuedのまま残り、失敗したguest以降はDraftのまま次回issueBatchで再開できる。
   async function issueBatch(ids) {
     const targets = ids.map(getGuest).filter((g) => g.state === 'draft' && g.checked);
     if (targets.length === 0) {
       return { succeeded: [], failed: null };
+    }
+
+    if (!isEventSettingsComplete(eventSettings)) {
+      throw new IncompleteEventSettingsError(
+        '挙式開始・披露宴開始・結婚式の日付が未入力です。イベント設定を先に完了してください。'
+      );
     }
 
     const usage = await adapter.checkUsage(apiKey);
@@ -131,7 +160,7 @@ export function createGuestStore(deps = {}) {
     for (const guest of targets) {
       try {
         assertCanIssue(guest);
-        const result = await adapter.issueTicket(guest, { apiKey, isPro });
+        const result = await adapter.issueTicket(guest, eventSettings, { apiKey, isPro });
         replaceGuest(markIssued(guest, result));
         succeeded.push(guest.id);
       } catch (error) {
@@ -149,7 +178,7 @@ export function createGuestStore(deps = {}) {
 
     const usage = await adapter.checkUsage(apiKey);
     const isPro = isProPlan(usage.plan);
-    await adapter.updateTicket(candidate, { apiKey, isPro });
+    await adapter.updateTicket(candidate, eventSettings, { apiKey, isPro });
 
     replaceGuest(candidate);
     return candidate;
@@ -176,6 +205,8 @@ export function createGuestStore(deps = {}) {
     setChecked,
     setApiKey,
     getApiKey,
+    getEventSettings,
+    updateEventSettings,
     exportRawState,
     replaceAllState,
     checkUsage,

@@ -1,4 +1,8 @@
-import { createGuestStore, InsufficientQuotaError } from '../domain/guestStore.js';
+import {
+  createGuestStore,
+  InsufficientQuotaError,
+  IncompleteEventSettingsError,
+} from '../domain/guestStore.js';
 import { createShareableState, ShareableStateFormatError } from '../sharing/shareableState.js';
 
 // GuestStoreは素のJSオブジェクト(状態遷移ガードを持つ)。
@@ -9,6 +13,7 @@ export function createAppState() {
 
   let guests = $state(store.getGuests());
   let apiKey = $state(store.getApiKey());
+  let eventSettings = $state(store.getEventSettings());
   let usage = $state(null); // {count, limit, remaining, resetDate, plan, isPro}
   let usageError = $state('');
   let usageLoading = $state(false);
@@ -16,6 +21,13 @@ export function createAppState() {
   function refresh() {
     guests = store.getGuests();
     apiKey = store.getApiKey();
+    eventSettings = store.getEventSettings();
+  }
+
+  function updateEventSettings(fields) {
+    const es = store.updateEventSettings(fields);
+    refresh();
+    return es;
   }
 
   async function loadUsage() {
@@ -65,7 +77,7 @@ export function createAppState() {
     return g;
   }
 
-  // CI-3(Q6): 事前チェックでの不足はこの呼び出し元がInsufficientQuotaErrorを捕捉して表示する
+  // CI-3(Q6): 事前チェックでの不足、CI-34: EventSettings未完成は、この呼び出し元が捕捉して表示する
   async function issueBatch(ids) {
     try {
       const result = await store.issueBatch(ids);
@@ -73,7 +85,7 @@ export function createAppState() {
       return result;
     } catch (err) {
       refresh();
-      if (err instanceof InsufficientQuotaError) {
+      if (err instanceof InsufficientQuotaError || err instanceof IncompleteEventSettingsError) {
         return { succeeded: [], failed: null, quotaError: err.message };
       }
       throw err;
@@ -108,6 +120,9 @@ export function createAppState() {
     get apiKey() {
       return apiKey;
     },
+    get eventSettings() {
+      return eventSettings;
+    },
     get usage() {
       return usage;
     },
@@ -119,6 +134,7 @@ export function createAppState() {
     },
     loadUsage,
     setApiKey,
+    updateEventSettings,
     addGuest,
     duplicateGuest,
     updateGuestFields,

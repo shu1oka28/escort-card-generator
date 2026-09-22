@@ -67,7 +67,33 @@ describe('exportState / importState', () => {
 
     const { summary } = shareable.importState(text);
 
-    expect(summary).toEqual({ added: 0, changed: 0, removed: 0, apiKeyChanged: false });
+    expect(summary).toEqual({
+      added: 0,
+      changed: 0,
+      removed: 0,
+      apiKeyChanged: false,
+      eventSettingsChanged: false,
+    });
+  });
+
+  it('CI-47/50: EventSettingsもexport/importに含まれ、差分がeventSettingsChangedに反映される', () => {
+    const sourceStore = makeStore();
+    sourceStore.updateEventSettings({ ceremonyStart: '13:30', receptionStart: '14:30', weddingDate: '1/1' });
+    const shareable = createShareableState(sourceStore);
+    const text = shareable.exportState();
+
+    const targetStore = makeStore();
+    const target = createShareableState(targetStore);
+    const { summary, apply } = target.importState(text);
+
+    expect(summary.eventSettingsChanged).toBe(true);
+    apply();
+
+    expect(targetStore.getEventSettings()).toMatchObject({
+      ceremonyStart: '13:30',
+      receptionStart: '14:30',
+      weddingDate: '1/1',
+    });
   });
 
   it('フィールドを変更した場合はchangedとしてカウントされる', () => {

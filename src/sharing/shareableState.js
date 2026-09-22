@@ -1,4 +1,6 @@
-const SCHEMA_VERSION = 1;
+// CI-48: EventSettings新設に伴う破壊的変更。未リリースのため移行処理は実装しない
+// (v1データはimportできずShareableStateFormatErrorになる。ユーザー承認済み)。
+const SCHEMA_VERSION = 2;
 
 export class ShareableStateFormatError extends Error {
   constructor(message) {
@@ -41,7 +43,17 @@ function diff(current, incoming) {
     if (!incomingIds.has(id)) removed += 1;
   }
 
-  return { added, changed, removed, apiKeyChanged: current.apiKey !== incoming.apiKey };
+  // CI-50: EventSettingsもGuest同様、共有・上書き対象のため差分に含める
+  const eventSettingsChanged =
+    JSON.stringify(current.eventSettings) !== JSON.stringify(incoming.eventSettings);
+
+  return {
+    added,
+    changed,
+    removed,
+    apiKeyChanged: current.apiKey !== incoming.apiKey,
+    eventSettingsChanged,
+  };
 }
 
 // Interface C: GuestStoreの内部表現(exportRawState/replaceAllState)をラップし、
@@ -90,7 +102,11 @@ export function createShareableState(store) {
     return {
       summary,
       apply: () => {
-        store.replaceAllState({ apiKey: incoming.apiKey, guests: incoming.guests });
+        store.replaceAllState({
+          apiKey: incoming.apiKey,
+          guests: incoming.guests,
+          eventSettings: incoming.eventSettings,
+        });
       },
     };
   }

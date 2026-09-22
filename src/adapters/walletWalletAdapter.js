@@ -53,33 +53,51 @@ export function isProPlan(plan) {
   return plan === 'pro' || plan === 'business' || plan === 'byok' || plan === 'trial';
 }
 
-// CI-6/CI-27: 氏名相当のフィールドを一切含めない。
-// CI-4/CI-28: Free相当(isPro=false)の場合はstripURLを含めない。
-export function buildPassPayload(guest, { isPro }) {
-  const secondaryFields = [
-    { label: '集合時刻', value: guest.meetingTime || '' },
-    { label: '集合場所', value: guest.meetingPlace || '' },
-  ];
+// CI-35: logoText/organizationNameはEventSettings.weddingDateのみから自動生成する(イニシャルなし)。
+function deriveLogoText(eventSettings) {
+  return `${eventSettings.weddingDate} Escort Card`;
+}
 
-  const backFields = [];
-  if (guest.message) {
-    backFields.push({ label: 'メッセージ', value: guest.message });
-  }
-  if (guest.reservation?.requested) {
-    backFields.push({
-      label: '着付け/ヘアメイクのご予約',
-      value: `${guest.meetingTime || ''} ${guest.meetingPlace || ''}`.trim(),
-    });
-  }
+function deriveOrganizationName(eventSettings) {
+  return `${eventSettings.weddingDate} Wedding Party`;
+}
 
+// CI-40/CI-27: 氏名相当のフィールドは一切含めない(このoperationのみがこの保証を持つ唯一の場所)。
+// CI-36: Free相当はcolorPresetのみ、Pro相当はcolorのみを送る。
+// CI-37: primaryFieldsは使わない。
+// CI-38: secondaryFieldsは[集合時刻, 挙式開始, 披露宴開始, テーブル]の4項目・この順序。
+// CI-39: backFieldsはguest.backFieldEntriesをそのまま変換したもの(changeMessageは付与しない)。
+// CI-41/CI-42: logoURL/iconURL/stripURLはFree相当では一切含めない。
+export function buildPassPayload(guest, eventSettings, { isPro }) {
   const payload = {
-    primaryFields: [{ label: 'お席', value: guest.seat || '' }],
-    secondaryFields,
-    backFields,
+    logoText: deriveLogoText(eventSettings),
+    organizationName: deriveOrganizationName(eventSettings),
+    secondaryFields: [
+      { label: '集合時刻', value: guest.meetingTime || '' },
+      { label: '挙式開始', value: eventSettings.ceremonyStart || '' },
+      { label: '披露宴開始', value: eventSettings.receptionStart || '' },
+      { label: 'テーブル', value: guest.seat || '' },
+    ],
+    backFields: guest.backFieldEntries.map((entry) => ({ label: entry.label, value: entry.value })),
   };
 
-  if (isPro && guest.stripImageDataUri) {
-    payload.stripURL = guest.stripImageDataUri;
+  if (isPro) {
+    if (eventSettings.color) {
+      payload.color = eventSettings.color;
+    } else {
+      payload.colorPreset = eventSettings.colorPreset;
+    }
+    if (guest.stripImageDataUri) {
+      payload.stripURL = guest.stripImageDataUri;
+    }
+    if (eventSettings.logoImageDataUri) {
+      payload.logoURL = eventSettings.logoImageDataUri;
+    }
+    if (eventSettings.iconImageDataUri) {
+      payload.iconURL = eventSettings.iconImageDataUri;
+    }
+  } else {
+    payload.colorPreset = eventSettings.colorPreset;
   }
 
   return payload;
@@ -90,15 +108,15 @@ export async function checkUsage(apiKey) {
 }
 
 // CI-1〜CI-11: 発行。呼び出し元(GuestStore)がDraft状態であることを保証済みの前提(状態ガードはdomain層の責務)。
-export async function issueTicket(guest, { apiKey, isPro }) {
-  const payload = buildPassPayload(guest, { isPro });
+export async function issueTicket(guest, eventSettings, { apiKey, isPro }) {
+  const payload = buildPassPayload(guest, eventSettings, { isPro });
   const result = await callApi('/api/passes', { method: 'POST', apiKey, body: payload });
   return { serialNumber: result.serialNumber, ticketUrl: result.shareUrl };
 }
 
 // CI-12〜CI-16: 更新。serialNumberは呼び出し元がIssued状態から取得する。
-export async function updateTicket(guest, { apiKey, isPro }) {
-  const payload = buildPassPayload(guest, { isPro });
+export async function updateTicket(guest, eventSettings, { apiKey, isPro }) {
+  const payload = buildPassPayload(guest, eventSettings, { isPro });
   await callApi(`/api/passes/${guest.serialNumber}`, { method: 'PUT', apiKey, body: payload });
 }
 
