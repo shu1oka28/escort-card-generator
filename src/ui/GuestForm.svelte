@@ -1,0 +1,222 @@
+<script>
+  import { untrack } from 'svelte';
+  import CropDialog from './CropDialog.svelte';
+
+  let { app, guest } = $props();
+
+  const isIssued = $derived(guest.state === 'issued');
+  const isRevoked = $derived(guest.state === 'revoked');
+  const isPro = $derived(app.usage?.isPro ?? false);
+
+  // Draft: appへ即時保存。Issued: ローカルの下書きのみ保持し、
+  // 「変更を送信」を押してPUTが成功するまでは確定しない(CI-16)。
+  let draft = $state(untrack(() => ({ ...guest })));
+  $effect(() => {
+    draft = { ...guest };
+  });
+
+  let showCropDialog = $state(false);
+  let pendingFile = $state(null);
+  let updateError = $state('');
+  let updating = $state(false);
+  let linkCopied = $state(false);
+
+  async function handleCopyLink() {
+    try {
+      await navigator.clipboard.writeText(guest.ticketUrl);
+      linkCopied = true;
+    } catch {
+      linkCopied = false;
+    }
+  }
+
+  function commitField(field, value) {
+    if (isRevoked) return;
+    if (isIssued) {
+      draft = { ...draft, [field]: value };
+    } else {
+      app.updateGuestFields(guest.id, { [field]: value });
+    }
+  }
+
+  function handleFileSelected(event) {
+    const file = event.currentTarget.files?.[0];
+    if (file) {
+      pendingFile = file;
+      showCropDialog = true;
+    }
+  }
+
+  function handleCropConfirm(dataUri) {
+    showCropDialog = false;
+    pendingFile = null;
+    commitField('stripImageDataUri', dataUri);
+  }
+
+  function handleCropCancel() {
+    showCropDialog = false;
+    pendingFile = null;
+  }
+
+  async function handleSendUpdate() {
+    updating = true;
+    updateError = '';
+    try {
+      await app.updateTicket(guest.id, {
+        name: draft.name,
+        seat: draft.seat,
+        message: draft.message,
+        reservation: draft.reservation,
+        meetingTime: draft.meetingTime,
+        meetingPlace: draft.meetingPlace,
+        stripImageDataUri: draft.stripImageDataUri,
+      });
+    } catch (err) {
+      updateError = err.message ?? String(err);
+    } finally {
+      updating = false;
+    }
+  }
+</script>
+
+<div class="guest-form">
+  {#if isIssued && guest.ticketUrl}
+    <div class="ticket-link">
+      <span>配布用リンク:</span>
+      <a href={guest.ticketUrl} target="_blank" rel="noreferrer">{guest.ticketUrl}</a>
+      <button type="button" onclick={handleCopyLink}>コピー</button>
+      {#if linkCopied}<span class="copied">コピーしました</span>{/if}
+    </div>
+  {/if}
+
+  <label>
+    氏名
+    <input
+      value={draft.name}
+      oninput={(e) => commitField('name', e.currentTarget.value)}
+      disabled={isRevoked}
+    />
+  </label>
+  <label>
+    席
+    <input
+      value={draft.seat}
+      oninput={(e) => commitField('seat', e.currentTarget.value)}
+      disabled={isRevoked}
+    />
+  </label>
+  <label>
+    集合時刻
+    <input
+      value={draft.meetingTime}
+      oninput={(e) => commitField('meetingTime', e.currentTarget.value)}
+      disabled={isRevoked}
+      placeholder="例: 10:00"
+    />
+  </label>
+  <label>
+    集合場所
+    <input
+      value={draft.meetingPlace}
+      oninput={(e) => commitField('meetingPlace', e.currentTarget.value)}
+      disabled={isRevoked}
+      placeholder="例: 式場ロビー"
+    />
+  </label>
+  <label>
+    メッセージ(任意)
+    <textarea
+      value={draft.message}
+      oninput={(e) => commitField('message', e.currentTarget.value)}
+      disabled={isRevoked}
+    ></textarea>
+  </label>
+  <label class="checkbox">
+    <input
+      type="checkbox"
+      checked={draft.reservation?.requested ?? false}
+      onchange={(e) => commitField('reservation', { requested: e.currentTarget.checked })}
+      disabled={isRevoked}
+    />
+    着付け/ヘアメイクの予約あり(集合時刻・場所を使用)
+  </label>
+
+  {#if isPro}
+    <label>
+      写真(strip image, 3:1にトリミングされます)
+      <input type="file" accept="image/*" onchange={handleFileSelected} disabled={isRevoked} />
+    </label>
+    {#if draft.stripImageDataUri}
+      <img class="strip-preview" src={draft.stripImageDataUri} alt="strip preview" />
+    {/if}
+  {/if}
+
+  {#if showCropDialog && pendingFile}
+    <CropDialog file={pendingFile} onConfirm={handleCropConfirm} onCancel={handleCropCancel} />
+  {/if}
+
+  {#if isIssued}
+    <div class="update-action">
+      <button onclick={handleSendUpdate} disabled={updating}>
+        {updating ? '送信中...' : '変更をWalletWalletに反映する'}
+      </button>
+      {#if updateError}
+        <p class="error">{updateError}</p>
+      {/if}
+    </div>
+  {/if}
+
+  {#if isRevoked}
+    <p class="hint">この招待客は無効化済みです。編集するには一覧から「複製」してください。</p>
+  {/if}
+</div>
+
+<style>
+  .guest-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.5rem 0;
+  }
+  label {
+    display: flex;
+    flex-direction: column;
+    font-size: 0.9rem;
+    gap: 0.2rem;
+  }
+  .checkbox {
+    flex-direction: row;
+    align-items: center;
+  }
+  input,
+  textarea {
+    padding: 0.4rem;
+  }
+  .strip-preview {
+    max-width: 20rem;
+    aspect-ratio: 3 / 1;
+    object-fit: cover;
+  }
+  .error {
+    color: #b00020;
+  }
+  .hint {
+    color: #666;
+    font-size: 0.85rem;
+  }
+  .ticket-link {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    background: #f0f7f0;
+    padding: 0.5rem;
+    border-radius: 0.25rem;
+  }
+  .ticket-link a {
+    overflow-wrap: anywhere;
+  }
+  .copied {
+    color: #2e7d32;
+  }
+</style>

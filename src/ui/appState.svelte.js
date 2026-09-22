@@ -1,0 +1,135 @@
+import { createGuestStore, InsufficientQuotaError } from '../domain/guestStore.js';
+import { createShareableState, ShareableStateFormatError } from '../sharing/shareableState.js';
+
+// GuestStoreは素のJSオブジェクト(状態遷移ガードを持つ)。
+// このファイルはSvelte 5のrunesでそれをラップし、UIから使えるリアクティブな窓口にする。
+export function createAppState() {
+  const store = createGuestStore();
+  const shareable = createShareableState(store);
+
+  let guests = $state(store.getGuests());
+  let apiKey = $state(store.getApiKey());
+  let usage = $state(null); // {count, limit, remaining, resetDate, plan, isPro}
+  let usageError = $state('');
+  let usageLoading = $state(false);
+
+  function refresh() {
+    guests = store.getGuests();
+    apiKey = store.getApiKey();
+  }
+
+  async function loadUsage() {
+    if (!apiKey) {
+      usage = null;
+      usageError = '';
+      return;
+    }
+    usageLoading = true;
+    usageError = '';
+    try {
+      usage = await store.checkUsage();
+    } catch (err) {
+      usage = null;
+      usageError = err.message ?? String(err);
+    } finally {
+      usageLoading = false;
+    }
+  }
+
+  function setApiKey(key) {
+    store.setApiKey(key);
+    refresh();
+  }
+
+  function addGuest() {
+    const g = store.addGuest();
+    refresh();
+    return g;
+  }
+
+  function duplicateGuest(id) {
+    const g = store.duplicateGuest(id);
+    refresh();
+    return g;
+  }
+
+  function updateGuestFields(id, fields) {
+    const g = store.updateGuestFields(id, fields);
+    refresh();
+    return g;
+  }
+
+  function setChecked(id, checked) {
+    const g = store.setChecked(id, checked);
+    refresh();
+    return g;
+  }
+
+  // CI-3(Q6): 事前チェックでの不足はこの呼び出し元がInsufficientQuotaErrorを捕捉して表示する
+  async function issueBatch(ids) {
+    try {
+      const result = await store.issueBatch(ids);
+      refresh();
+      return result;
+    } catch (err) {
+      refresh();
+      if (err instanceof InsufficientQuotaError) {
+        return { succeeded: [], failed: null, quotaError: err.message };
+      }
+      throw err;
+    }
+  }
+
+  async function updateTicket(id, fields) {
+    const g = await store.updateTicket(id, fields);
+    refresh();
+    return g;
+  }
+
+  // CI-18: confirmedは呼び出し元(RevokeConfirmScreen)の確認導線を経て初めてtrueになる
+  async function revokeTicket(id, confirmed) {
+    const g = await store.revokeTicket(id, confirmed);
+    refresh();
+    return g;
+  }
+
+  function exportState() {
+    return shareable.exportState();
+  }
+
+  function previewImport(text) {
+    return shareable.importState(text); // {summary, apply}
+  }
+
+  return {
+    get guests() {
+      return guests;
+    },
+    get apiKey() {
+      return apiKey;
+    },
+    get usage() {
+      return usage;
+    },
+    get usageError() {
+      return usageError;
+    },
+    get usageLoading() {
+      return usageLoading;
+    },
+    loadUsage,
+    setApiKey,
+    addGuest,
+    duplicateGuest,
+    updateGuestFields,
+    setChecked,
+    issueBatch,
+    updateTicket,
+    revokeTicket,
+    exportState,
+    previewImport,
+    refresh,
+  };
+}
+
+export { ShareableStateFormatError };

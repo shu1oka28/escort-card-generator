@@ -1,0 +1,134 @@
+<script>
+  import GuestForm from './GuestForm.svelte';
+  import RevokeConfirmScreen from './RevokeConfirmScreen.svelte';
+
+  let { app } = $props();
+
+  let expandedId = $state(null);
+  let revokeTargetId = $state(null);
+  let issuing = $state(false);
+  let issueResult = $state(null);
+
+  const revokeTarget = $derived(app.guests.find((g) => g.id === revokeTargetId) ?? null);
+
+  function toggleExpand(id) {
+    expandedId = expandedId === id ? null : id;
+  }
+
+  // CI-2/CI-3: チェック済み・Draftのみが対象。事前残高チェックはGuestStore側で行う。
+  async function handleIssueChecked() {
+    const ids = app.guests.filter((g) => g.checked && g.state === 'draft').map((g) => g.id);
+    if (ids.length === 0) return;
+    issuing = true;
+    issueResult = null;
+    try {
+      issueResult = await app.issueBatch(ids);
+    } finally {
+      issuing = false;
+    }
+  }
+</script>
+
+<section class="guest-list">
+  <div class="toolbar">
+    <button onclick={() => app.addGuest()}>招待客を追加</button>
+    <button onclick={handleIssueChecked} disabled={issuing}>
+      {issuing ? '発行中...' : 'チェック済みを発行する'}
+    </button>
+  </div>
+
+  {#if issueResult}
+    <p class="result">
+      成功: {issueResult.succeeded.length}件
+      {#if issueResult.quotaError}
+        <span class="error">{issueResult.quotaError}</span>
+      {:else if issueResult.failed}
+        <span class="error">
+          {issueResult.failed.id} で失敗しました({issueResult.failed.error?.message}) — 成功済みはそのまま残っています。もう一度「発行する」を押すと続きから再開します。
+        </span>
+      {/if}
+    </p>
+  {/if}
+
+  <table>
+    <thead>
+      <tr>
+        <th></th>
+        <th>氏名</th>
+        <th>席</th>
+        <th>状態</th>
+        <th>配布用リンク</th>
+        <th>操作</th>
+      </tr>
+    </thead>
+    <tbody>
+      {#each app.guests as guest (guest.id)}
+        <tr>
+          <td>
+            <input
+              type="checkbox"
+              checked={guest.checked}
+              disabled={guest.state !== 'draft'}
+              onchange={(e) => app.setChecked(guest.id, e.currentTarget.checked)}
+            />
+          </td>
+          <td>{guest.name || '(未入力)'}</td>
+          <td>{guest.seat}</td>
+          <td>{guest.state}</td>
+          <td class="link-cell">
+            {#if guest.state === 'issued' && guest.ticketUrl}
+              <a href={guest.ticketUrl} target="_blank" rel="noreferrer">リンクを開く</a>
+            {/if}
+          </td>
+          <td class="actions">
+            <button onclick={() => toggleExpand(guest.id)}>
+              {expandedId === guest.id ? '閉じる' : '編集'}
+            </button>
+            <button onclick={() => app.duplicateGuest(guest.id)}>複製</button>
+            {#if guest.state === 'issued'}
+              <button onclick={() => (revokeTargetId = guest.id)}>無効化...</button>
+            {/if}
+          </td>
+        </tr>
+        {#if expandedId === guest.id}
+          <tr>
+            <td colspan="6">
+              <GuestForm {app} {guest} />
+            </td>
+          </tr>
+        {/if}
+      {/each}
+    </tbody>
+  </table>
+</section>
+
+{#if revokeTarget}
+  <RevokeConfirmScreen {app} guest={revokeTarget} onClose={() => (revokeTargetId = null)} />
+{/if}
+
+<style>
+  .toolbar {
+    display: flex;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  th,
+  td {
+    border-bottom: 1px solid #ddd;
+    padding: 0.4rem;
+    text-align: left;
+  }
+  .actions button {
+    margin-right: 0.3rem;
+  }
+  .result {
+    margin-bottom: 0.5rem;
+  }
+  .error {
+    color: #b00020;
+  }
+</style>

@@ -1,8 +1,51 @@
 <script>
-  // TODO: Phase 6でUI組み立て(実装計画 Phase 6)
+  import { createAppState } from './ui/appState.svelte.js';
+  import SetupScreen from './ui/SetupScreen.svelte';
+  import GuestList from './ui/GuestList.svelte';
+  import ShareExportScreen from './ui/ShareExportScreen.svelte';
+  import ShareImportPreview from './ui/ShareImportPreview.svelte';
+
+  const app = createAppState();
+  app.loadUsage();
+
+  let tab = $state('setup');
 </script>
 
 <main>
   <h1>Escort Card Generator</h1>
-  <p>準備中です。</p>
+  <nav>
+    <button class:active={tab === 'setup'} onclick={() => (tab = 'setup')}>設定</button>
+    <button class:active={tab === 'guests'} onclick={() => (tab = 'guests')}>招待客</button>
+    <button class:active={tab === 'share'} onclick={() => (tab = 'share')}>共有</button>
+  </nav>
+
+  {#if tab === 'setup'}
+    <SetupScreen {app} />
+  {:else if tab === 'guests'}
+    <GuestList {app} />
+  {:else if tab === 'share'}
+    <ShareExportScreen {app} />
+    <ShareImportPreview {app} />
+  {/if}
 </main>
+
+<style>
+  main {
+    max-width: 60rem;
+    margin: 0 auto;
+    padding: 1rem;
+    font-family: sans-serif;
+  }
+  nav {
+    display: flex;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+  }
+  nav button {
+    padding: 0.4rem 1rem;
+  }
+  nav button.active {
+    font-weight: bold;
+    text-decoration: underline;
+  }
+</style>
