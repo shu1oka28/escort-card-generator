@@ -161,7 +161,12 @@
       <input type="file" accept="image/*" onchange={handleFileSelected} disabled={isRevoked} />
     </label>
     {#if draft.stripImageDataUri}
-      <img class="strip-preview" src={draft.stripImageDataUri} alt="strip preview" />
+      <div class="image-preview-row">
+        <img class="strip-preview" src={draft.stripImageDataUri} alt="strip preview" />
+        <button type="button" onclick={() => commitField('stripImageDataUri', null)} disabled={isRevoked}>
+          画像を削除
+        </button>
+      </div>
     {/if}
   {/if}
 
@@ -218,6 +223,11 @@
   }
   .entry-row input {
     flex: 1;
+  }
+  .image-preview-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
   }
   .strip-preview {
     max-width: 20rem;

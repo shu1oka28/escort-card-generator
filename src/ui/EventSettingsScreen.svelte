@@ -126,7 +126,10 @@
       <input type="file" accept="image/*" onchange={(e) => handleFileSelected('logo', e)} />
     </label>
     {#if app.eventSettings.logoImageDataUri}
-      <img class="preview-image" src={app.eventSettings.logoImageDataUri} alt="logo preview" />
+      <div class="image-preview-row">
+        <img class="preview-image" src={app.eventSettings.logoImageDataUri} alt="logo preview" />
+        <button type="button" onclick={() => updateField('logoImageDataUri', null)}>画像を削除</button>
+      </div>
     {/if}
 
     <label>
@@ -134,7 +137,10 @@
       <input type="file" accept="image/*" onchange={(e) => handleFileSelected('icon', e)} />
     </label>
     {#if app.eventSettings.iconImageDataUri}
-      <img class="preview-image" src={app.eventSettings.iconImageDataUri} alt="icon preview" />
+      <div class="image-preview-row">
+        <img class="preview-image" src={app.eventSettings.iconImageDataUri} alt="icon preview" />
+        <button type="button" onclick={() => updateField('iconImageDataUri', null)}>画像を削除</button>
+      </div>
     {/if}
   {:else}
     <p class="hint">ロゴ・アイコン画像はPro相当のプランで利用できます。</p>
@@ -181,6 +187,11 @@
   }
   .swatch:hover {
     border-color: #333;
+  }
+  .image-preview-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
   }
   .preview-image {
     max-width: 8rem;
