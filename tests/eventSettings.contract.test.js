@@ -5,6 +5,8 @@ import {
   deriveLogoText,
   deriveOrganizationName,
   COLOR_PRESETS,
+  computeExpirationDays,
+  toJstIsoString,
 } from '../src/domain/eventSettings.js';
 
 describe('CI-34: EventSettingsの必須項目チェック', () => {
@@ -36,5 +38,52 @@ describe('CI-35: logoText/organizationNameの自動生成', () => {
 describe('COLOR_PRESETS', () => {
   it('dev-memo記載の6色と一致する', () => {
     expect(COLOR_PRESETS).toEqual(['dark', 'blue', 'green', 'red', 'purple', 'orange']);
+  });
+});
+
+describe('toJstIsoString(CI-54/55)', () => {
+  it('datetime-local入力を+09:00固定のISO8601文字列に変換する', () => {
+    expect(toJstIsoString('2026-12-20T10:00')).toBe('2026-12-20T10:00:00+09:00');
+  });
+
+  it('空文字はそのまま空文字を返す(未設定=無期限)', () => {
+    expect(toJstIsoString('')).toBe('');
+  });
+});
+
+describe('computeExpirationDays(CI-51/52/53)', () => {
+  it('残り時間を24時間単位で切り上げる', () => {
+    const now = new Date('2026-12-19T15:00:00+09:00');
+    // 目標は翌日10:00 → 残り19時間 → 切り上げで1日
+    const target = '2026-12-20T10:00:00+09:00';
+    expect(computeExpirationDays(target, now)).toBe(1);
+  });
+
+  it('ちょうど24時間後なら1日(切り上げで増えない)', () => {
+    const now = new Date('2026-12-19T15:00:00+09:00');
+    const target = '2026-12-20T15:00:00+09:00';
+    expect(computeExpirationDays(target, now)).toBe(1);
+  });
+
+  it('24時間+1秒後なら2日に切り上がる', () => {
+    const now = new Date('2026-12-19T15:00:00+09:00');
+    const target = '2026-12-20T15:00:01+09:00';
+    expect(computeExpirationDays(target, now)).toBe(2);
+  });
+
+  it('既に過去の日時ならnullを返す(呼び出し元がエラーとして扱う)', () => {
+    const now = new Date('2026-12-19T15:00:00+09:00');
+    expect(computeExpirationDays('2026-12-19T14:59:59+09:00', now)).toBeNull();
+  });
+
+  it('現在時刻と全く同じならnullを返す(過去扱い)', () => {
+    const now = new Date('2026-12-19T15:00:00+09:00');
+    expect(computeExpirationDays('2026-12-19T15:00:00+09:00', now)).toBeNull();
+  });
+
+  it('3650日を超える場合は3650にクランプする', () => {
+    const now = new Date('2026-01-01T00:00:00+09:00');
+    const farFuture = '2100-01-01T00:00:00+09:00';
+    expect(computeExpirationDays(farFuture, now)).toBe(3650);
   });
 });

@@ -8,7 +8,7 @@ import {
   assertCanRevoke,
   assertCanDelete,
 } from './guest.js';
-import { createEventSettings, isEventSettingsComplete } from './eventSettings.js';
+import { createEventSettings, isEventSettingsComplete, computeExpirationDays } from './eventSettings.js';
 import {
   issueTicket as apiIssueTicket,
   updateTicket as apiUpdateTicket,
@@ -32,6 +32,13 @@ export class IncompleteEventSettingsError extends Error {
   }
 }
 
+export class ExpiredEventSettingsError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'ExpiredEventSettingsError';
+  }
+}
+
 // Interface A(GuestStore): consumerはこの窓口だけを通じてGuestを操作する。
 // LocalStorageのキー構造・WalletWalletの生フィールド名はここから先へ漏らさない。
 export function createGuestStore(deps = {}) {
@@ -45,6 +52,7 @@ export function createGuestStore(deps = {}) {
     load: deps.load ?? loadState,
     save: deps.save ?? saveState,
   };
+  const now = deps.now ?? (() => new Date());
 
   const initial = repo.load() ?? { apiKey: '', guests: [], eventSettings: createEventSettings() };
   let apiKey = initial.apiKey ?? '';
@@ -144,6 +152,19 @@ export function createGuestStore(deps = {}) {
     return { ...usage, isPro: isProPlan(usage.plan) };
   }
 
+  // CI-56/57: expirationAt未設定ならnull(無期限)。設定済みで既に過去ならエラー。
+  // バッチ処理中に現在時刻が有効期限を追い越しうるため、呼び出しのたびに計算し直す。
+  function resolveExpirationDays() {
+    if (!eventSettings.expirationAt) return null;
+    const days = computeExpirationDays(eventSettings.expirationAt, now());
+    if (days === null) {
+      throw new ExpiredEventSettingsError(
+        `有効期限(${eventSettings.expirationAt})が既に過去の日時になっています。イベント設定を見直してください。`
+      );
+    }
+    return days;
+  }
+
   // CI-3/CI-9/CI-10/CI-11a/CI-11b: 事前残高チェック→逐次発行→失敗(タイムアウト含む)時は中断。
   // CI-34: EventSettingsの必須項目が空ならAPI呼び出し前にエラーにする。
   // 成功済みguestはIssuedのまま残り、失敗したguest以降はDraftのまま次回issueBatchで再開できる。
@@ -171,7 +192,8 @@ export function createGuestStore(deps = {}) {
     for (const guest of targets) {
       try {
         assertCanIssue(guest);
-        const result = await adapter.issueTicket(guest, eventSettings, { apiKey, isPro });
+        const expirationDays = resolveExpirationDays();
+        const result = await adapter.issueTicket(guest, eventSettings, { apiKey, isPro, expirationDays });
         replaceGuest(markIssued(guest, result));
         succeeded.push(guest.id);
       } catch (error) {
@@ -189,7 +211,8 @@ export function createGuestStore(deps = {}) {
 
     const usage = await adapter.checkUsage(apiKey);
     const isPro = isProPlan(usage.plan);
-    await adapter.updateTicket(candidate, eventSettings, { apiKey, isPro });
+    const expirationDays = resolveExpirationDays();
+    await adapter.updateTicket(candidate, eventSettings, { apiKey, isPro, expirationDays });
 
     replaceGuest(candidate);
     return candidate;

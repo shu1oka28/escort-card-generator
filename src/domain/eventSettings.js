@@ -13,6 +13,10 @@ export const COLOR_PRESET_HEX = {
   orange: '#ea580c',
 };
 
+const MIN_EXPIRATION_DAYS = 1;
+const MAX_EXPIRATION_DAYS = 3650;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 // CI-32: EventSettingsは常に単一のレコード。ライフサイクル(状態遷移)は持たない値オブジェクト。
 export function createEventSettings() {
   return {
@@ -23,6 +27,8 @@ export function createEventSettings() {
     color: '',
     logoImageDataUri: null,
     iconImageDataUri: null,
+    // 有効期限日時(ISO8601、+09:00固定)。任意項目、未設定なら無期限(Q1-A)。
+    expirationAt: '',
   };
 }
 
@@ -38,4 +44,24 @@ export function deriveLogoText(eventSettings) {
 
 export function deriveOrganizationName(eventSettings) {
   return `${eventSettings.weddingDate} Wedding Party`;
+}
+
+// datetime-local入力("2026-12-20T10:00")を、ブラウザのタイムゾーン設定に
+// 依存せず常にJST(+09:00)のwall-clock時刻として解釈しISO8601文字列にする(CI-54/55)。
+export function toJstIsoString(datetimeLocalValue) {
+  if (!datetimeLocalValue) return '';
+  return `${datetimeLocalValue}:00+09:00`;
+}
+
+// CI-51/52/53: 設定済みのexpirationAtとnowから、WalletWalletのexpirationDays
+// (1〜3650の整数、切り上げ)を計算する純粋関数。「未設定(無期限)」の判定は
+// 呼び出し元がexpirationAtの有無で行う(この関数は常にexpirationAtが設定されている
+// 前提で呼ばれる)。既に過去の日時ならnullを返す(呼び出し元がエラーとして扱う)。
+// 例外は投げない。
+export function computeExpirationDays(expirationAt, now) {
+  const target = new Date(expirationAt).getTime();
+  const nowMs = now.getTime();
+  if (target <= nowMs) return null;
+  const days = Math.ceil((target - nowMs) / DAY_MS);
+  return Math.min(Math.max(days, MIN_EXPIRATION_DAYS), MAX_EXPIRATION_DAYS);
 }

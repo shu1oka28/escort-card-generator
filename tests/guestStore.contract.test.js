@@ -3,6 +3,7 @@ import {
   createGuestStore,
   InsufficientQuotaError,
   IncompleteEventSettingsError,
+  ExpiredEventSettingsError,
 } from '../src/domain/guestStore.js';
 import { GuestStateError } from '../src/domain/guest.js';
 
@@ -22,7 +23,7 @@ function makeFakeRepo() {
   };
 }
 
-function makeStore({ remaining = 1000, plan = 'free', issueImpl, updateImpl, revokeImpl } = {}) {
+function makeStore({ remaining = 1000, plan = 'free', issueImpl, updateImpl, revokeImpl, now } = {}) {
   const repo = makeFakeRepo();
   const checkUsage = vi.fn(async () => ({ count: 0, limit: 1000, remaining, resetDate: '', plan }));
   const issueTicket =
@@ -37,6 +38,7 @@ function makeStore({ remaining = 1000, plan = 'free', issueImpl, updateImpl, rev
     issueTicket,
     updateTicket,
     revokeTicket,
+    ...(now ? { now } : {}),
   });
   store.updateEventSettings(COMPLETE_EVENT_SETTINGS);
   return { store, repo, checkUsage, issueTicket, updateTicket, revokeTicket };
@@ -123,6 +125,45 @@ describe('issueBatch', () => {
     expect(result.succeeded).toEqual([]);
     expect(issueTicket).not.toHaveBeenCalled();
   });
+
+  it('CI-59: expirationAt設定済みなら計算したexpirationDaysをadapterへ渡す', async () => {
+    const now = () => new Date('2026-12-19T15:00:00+09:00');
+    const { store, issueTicket } = makeStore({ remaining: 10, now });
+    store.updateEventSettings({ expirationAt: '2026-12-20T10:00:00+09:00' });
+    const g = store.addGuest();
+    store.setChecked(g.id, true);
+
+    await store.issueBatch([g.id]);
+
+    const [, , options] = issueTicket.mock.calls[0];
+    expect(options.expirationDays).toBe(1);
+  });
+
+  it('CI-56/57: expirationAtが既に過去なら、そのguestで失敗しAPI呼び出しは行われない', async () => {
+    const now = () => new Date('2026-12-19T15:00:00+09:00');
+    const { store, issueTicket } = makeStore({ remaining: 10, now });
+    store.updateEventSettings({ expirationAt: '2026-12-19T10:00:00+09:00' }); // 過去
+    const g = store.addGuest();
+    store.setChecked(g.id, true);
+
+    const result = await store.issueBatch([g.id]);
+
+    expect(result.failed.id).toBe(g.id);
+    expect(result.failed.error).toBeInstanceOf(ExpiredEventSettingsError);
+    expect(issueTicket).not.toHaveBeenCalled();
+    expect(store.getGuest(g.id).state).toBe('draft');
+  });
+
+  it('expirationAt未設定ならexpirationDaysはnullのまま渡す(無期限)', async () => {
+    const { store, issueTicket } = makeStore({ remaining: 10 });
+    const g = store.addGuest();
+    store.setChecked(g.id, true);
+
+    await store.issueBatch([g.id]);
+
+    const [, , options] = issueTicket.mock.calls[0];
+    expect(options.expirationDays).toBeNull();
+  });
 });
 
 describe('updateTicket', () => {
@@ -154,6 +195,23 @@ describe('updateTicket', () => {
     const updated = await store.updateTicket(g.id, { seat: 'NEW-SEAT' });
     expect(updated.seat).toBe('NEW-SEAT');
     expect(store.getGuest(g.id).seat).toBe('NEW-SEAT');
+  });
+
+  it('CI-56: expirationAtが更新時点で既に過去ならErrorになり、フィールドも更新されない', async () => {
+    const now = { value: new Date('2026-12-19T15:00:00+09:00') };
+    const { store } = makeStore({ now: () => now.value });
+    const g = store.addGuest();
+    store.setChecked(g.id, true);
+    await store.issueBatch([g.id]);
+
+    // issueBatchの後で有効期限を設定し、かつ現在時刻を有効期限の後に進める
+    store.updateEventSettings({ expirationAt: '2026-12-19T16:00:00+09:00' });
+    now.value = new Date('2026-12-19T17:00:00+09:00');
+
+    await expect(store.updateTicket(g.id, { seat: 'NEW-SEAT' })).rejects.toBeInstanceOf(
+      ExpiredEventSettingsError
+    );
+    expect(store.getGuest(g.id).seat).not.toBe('NEW-SEAT');
   });
 });
 

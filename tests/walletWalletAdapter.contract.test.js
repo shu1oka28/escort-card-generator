@@ -147,6 +147,29 @@ describe('CI-41/CI-42: プランに応じた画像フィールドの出し分け
   });
 });
 
+describe('CI-59/60: expirationDaysの出し分け', () => {
+  it('expirationDaysが渡されればpayloadに含める', () => {
+    const payload = buildPassPayload(sampleGuest(), sampleEventSettings(), {
+      isPro: true,
+      expirationDays: 3,
+    });
+    expect(payload.expirationDays).toBe(3);
+  });
+
+  it('expirationDaysが渡されなければpayloadに含めない(無期限)', () => {
+    const payload = buildPassPayload(sampleGuest(), sampleEventSettings(), { isPro: true });
+    expect(payload.expirationDays).toBeUndefined();
+  });
+
+  it('expirationDaysがnullの場合もpayloadに含めない', () => {
+    const payload = buildPassPayload(sampleGuest(), sampleEventSettings(), {
+      isPro: true,
+      expirationDays: null,
+    });
+    expect(payload.expirationDays).toBeUndefined();
+  });
+});
+
 describe('プラン判定(Q4)', () => {
   it('pro/business/byok/trialはPro相当', () => {
     expect(isProPlan('pro')).toBe(true);

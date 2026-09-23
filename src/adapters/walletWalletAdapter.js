@@ -68,7 +68,9 @@ function deriveOrganizationName(eventSettings) {
 // CI-38: secondaryFieldsは[集合時刻, 挙式開始, 披露宴開始, テーブル]の4項目・この順序。
 // CI-39: backFieldsはguest.backFieldEntriesをそのまま変換したもの(changeMessageは付与しない)。
 // CI-41/CI-42: logoURL/iconURL/stripURLはFree相当では一切含めない。
-export function buildPassPayload(guest, eventSettings, { isPro }) {
+// CI-59/60: expirationDaysが渡されればpayloadに含め、なければ(無期限)含めない。
+// このoperationは時刻を読まない(GuestStoreが計算済みの値を渡す、Interface separation参照)。
+export function buildPassPayload(guest, eventSettings, { isPro, expirationDays } = {}) {
   const payload = {
     logoText: deriveLogoText(eventSettings),
     organizationName: deriveOrganizationName(eventSettings),
@@ -100,6 +102,10 @@ export function buildPassPayload(guest, eventSettings, { isPro }) {
     payload.colorPreset = eventSettings.colorPreset;
   }
 
+  if (expirationDays != null) {
+    payload.expirationDays = expirationDays;
+  }
+
   return payload;
 }
 
@@ -108,15 +114,15 @@ export async function checkUsage(apiKey) {
 }
 
 // CI-1〜CI-11: 発行。呼び出し元(GuestStore)がDraft状態であることを保証済みの前提(状態ガードはdomain層の責務)。
-export async function issueTicket(guest, eventSettings, { apiKey, isPro }) {
-  const payload = buildPassPayload(guest, eventSettings, { isPro });
+export async function issueTicket(guest, eventSettings, { apiKey, isPro, expirationDays }) {
+  const payload = buildPassPayload(guest, eventSettings, { isPro, expirationDays });
   const result = await callApi('/api/passes', { method: 'POST', apiKey, body: payload });
   return { serialNumber: result.serialNumber, ticketUrl: result.shareUrl };
 }
 
 // CI-12〜CI-16: 更新。serialNumberは呼び出し元がIssued状態から取得する。
-export async function updateTicket(guest, eventSettings, { apiKey, isPro }) {
-  const payload = buildPassPayload(guest, eventSettings, { isPro });
+export async function updateTicket(guest, eventSettings, { apiKey, isPro, expirationDays }) {
+  const payload = buildPassPayload(guest, eventSettings, { isPro, expirationDays });
   await callApi(`/api/passes/${guest.serialNumber}`, { method: 'PUT', apiKey, body: payload });
 }
 

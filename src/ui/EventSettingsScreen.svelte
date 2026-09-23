@@ -1,7 +1,7 @@
 <script>
   import CropDialog from './CropDialog.svelte';
   import { LOGO_PROFILE, ICON_PROFILE } from '../media/imageProcessor.js';
-  import { COLOR_PRESETS, COLOR_PRESET_HEX } from '../domain/eventSettings.js';
+  import { COLOR_PRESETS, COLOR_PRESET_HEX, toJstIsoString } from '../domain/eventSettings.js';
 
   let { app } = $props();
 
@@ -12,6 +12,15 @@
   // これは以前、保存前にタブを切り替えると未保存の編集(画像等)が消える事故を招いたための修正。
   function updateField(field, value) {
     app.updateEventSettings({ [field]: value });
+  }
+
+  // <input type="datetime-local">は"YYYY-MM-DDTHH:mm"形式("2026-12-20T10:00")を扱う。
+  // 保存形式(ISO8601 + "+09:00")の先頭16文字がちょうどこの形式と一致する。
+  const expirationAtLocalValue = $derived((app.eventSettings.expirationAt || '').slice(0, 16));
+
+  // CI-54/55: ブラウザのタイムゾーンに依存せず、常にJST(+09:00)として解釈して保存する。
+  function handleExpirationAtChange(value) {
+    updateField('expirationAt', toJstIsoString(value));
   }
 
   let cropTarget = $state(null); // 'logo' | 'icon' | null
@@ -64,6 +73,15 @@
       value={app.eventSettings.receptionStart}
       oninput={(e) => updateField('receptionStart', e.currentTarget.value)}
       placeholder="例: 13:00"
+    />
+  </label>
+
+  <label>
+    有効期限(任意、JST。この日時を過ぎた最初の24時間区切りで失効します)
+    <input
+      type="datetime-local"
+      value={expirationAtLocalValue}
+      oninput={(e) => handleExpirationAtChange(e.currentTarget.value)}
     />
   </label>
 
