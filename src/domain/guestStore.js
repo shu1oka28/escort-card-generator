@@ -6,6 +6,7 @@ import {
   assertCanIssue,
   assertCanUpdate,
   assertCanRevoke,
+  assertCanDelete,
 } from './guest.js';
 import { createEventSettings, isEventSettingsComplete } from './eventSettings.js';
 import {
@@ -128,6 +129,16 @@ export function createGuestStore(deps = {}) {
     return updateGuestFields(id, { checked });
   }
 
+  // Draft/Revokedのみ削除可能。Issuedは直接削除できない(まず無効化が必要)。
+  // WalletWallet側は既にDraftなら未発行・Revokedなら失効済みのため、API呼び出しは行わない
+  // (純粋にローカルの記録整理)。
+  function deleteGuest(id) {
+    const guest = getGuest(id);
+    assertCanDelete(guest);
+    guests = guests.filter((g) => g.id !== id);
+    persist();
+  }
+
   async function checkUsage() {
     const usage = await adapter.checkUsage(apiKey);
     return { ...usage, isPro: isProPlan(usage.plan) };
@@ -203,6 +214,7 @@ export function createGuestStore(deps = {}) {
     duplicateGuest,
     updateGuestFields,
     setChecked,
+    deleteGuest,
     setApiKey,
     getApiKey,
     getEventSettings,

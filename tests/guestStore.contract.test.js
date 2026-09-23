@@ -181,6 +181,40 @@ describe('revokeTicket', () => {
   });
 });
 
+describe('deleteGuest', () => {
+  it('Issuedは削除できない(まず無効化が必要)', async () => {
+    const { store } = makeStore();
+    const issued = store.addGuest();
+    store.setChecked(issued.id, true);
+    await store.issueBatch([issued.id]);
+    expect(() => store.deleteGuest(issued.id)).toThrow(GuestStateError);
+  });
+
+  it('Draftは削除でき、一覧から消える', async () => {
+    const { store, issueTicket } = makeStore();
+    const draft = store.addGuest();
+
+    store.deleteGuest(draft.id);
+
+    expect(store.getGuests().find((guest) => guest.id === draft.id)).toBeUndefined();
+    expect(issueTicket).not.toHaveBeenCalled();
+  });
+
+  it('Revokedは削除でき、一覧から消える(API呼び出しは行わない)', async () => {
+    const { store, revokeTicket } = makeStore();
+    const g = store.addGuest();
+    store.setChecked(g.id, true);
+    await store.issueBatch([g.id]);
+    await store.revokeTicket(g.id, true);
+    revokeTicket.mockClear();
+
+    store.deleteGuest(g.id);
+
+    expect(store.getGuests().find((guest) => guest.id === g.id)).toBeUndefined();
+    expect(revokeTicket).not.toHaveBeenCalled();
+  });
+});
+
 describe('getEventSettings/updateEventSettings', () => {
   it('CI-32/33: 常に単一のレコードとしてマージ・永続化される', () => {
     const { store, repo } = makeStore();

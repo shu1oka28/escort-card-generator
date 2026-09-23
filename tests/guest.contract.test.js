@@ -10,6 +10,7 @@ import {
   assertCanIssue,
   assertCanUpdate,
   assertCanRevoke,
+  assertCanDelete,
 } from '../src/domain/guest.js';
 
 function issuedGuest() {
@@ -100,5 +101,19 @@ describe('CI-23/24/25: 複製の意味', () => {
     expect(copy.id).not.toBe(original.id);
     expect(copy.backFieldEntries).toEqual(original.backFieldEntries);
     expect(copy.backFieldEntries).not.toBe(original.backFieldEntries);
+  });
+});
+
+describe('Draft/Revokedのみ削除可能', () => {
+  it('Issuedは削除できない(まず無効化が必要)', () => {
+    expect(() => assertCanDelete(issuedGuest())).toThrow(GuestStateError);
+  });
+
+  it('Draftは削除できる', () => {
+    expect(() => assertCanDelete(createGuest())).not.toThrow();
+  });
+
+  it('Revokedは削除できる', () => {
+    expect(() => assertCanDelete(revokedGuest())).not.toThrow();
   });
 });

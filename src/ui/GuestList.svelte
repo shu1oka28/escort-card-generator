@@ -15,6 +15,14 @@
     expandedId = expandedId === id ? null : id;
   }
 
+  // Revoked済みのみ削除可能。WalletWallet側は既に無効化済みなので、ローカル記録の削除のみ。
+  function handleDelete(guest) {
+    const label = guest.name || guest.id;
+    if (confirm(`「${label}」の記録をローカルから完全に削除します。よろしいですか?`)) {
+      app.deleteGuest(guest.id);
+    }
+  }
+
   // CI-2/CI-3: チェック済み・Draftのみが対象。事前残高チェックはGuestStore側で行う。
   async function handleIssueChecked() {
     const ids = app.guests.filter((g) => g.checked && g.state === 'draft').map((g) => g.id);
@@ -87,6 +95,9 @@
             <button onclick={() => app.duplicateGuest(guest.id)}>複製</button>
             {#if guest.state === 'issued'}
               <button onclick={() => (revokeTargetId = guest.id)}>無効化...</button>
+            {/if}
+            {#if guest.state === 'draft' || guest.state === 'revoked'}
+              <button onclick={() => handleDelete(guest)}>削除</button>
             {/if}
           </td>
         </tr>

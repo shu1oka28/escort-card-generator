@@ -77,6 +77,11 @@ export function createAppState() {
     return g;
   }
 
+  function deleteGuest(id) {
+    store.deleteGuest(id);
+    refresh();
+  }
+
   // CI-3(Q6): 事前チェックでの不足、CI-34: EventSettings未完成は、この呼び出し元が捕捉して表示する
   async function issueBatch(ids) {
     try {
@@ -139,6 +144,7 @@ export function createAppState() {
     duplicateGuest,
     updateGuestFields,
     setChecked,
+    deleteGuest,
     issueBatch,
     updateTicket,
     revokeTicket,

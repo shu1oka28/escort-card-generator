@@ -50,6 +50,13 @@ export function canRevoke(guest, confirmed) {
   return guest.state === GuestState.ISSUED && confirmed === true;
 }
 
+// Draft/Revokedはローカル記録を削除可能。Issuedは直接削除できず、まず無効化(revoke)
+// してWalletWallet側を失効させてから削除する必要がある(発行中のパスを記録だけ
+// 消してしまう=WalletWallet側に孤立したパスを残す事故を防ぐため)。
+export function canDelete(guest) {
+  return guest.state === GuestState.DRAFT || guest.state === GuestState.REVOKED;
+}
+
 export function assertCanIssue(guest) {
   if (!canIssue(guest)) {
     throw new GuestStateError(
@@ -74,6 +81,14 @@ export function assertCanRevoke(guest, confirmed) {
   }
   if (confirmed !== true) {
     throw new GuestStateError('revokeは明示的な確認(confirmed: true)なしに実行できません');
+  }
+}
+
+export function assertCanDelete(guest) {
+  if (!canDelete(guest)) {
+    throw new GuestStateError(
+      `Guest ${guest.id} は ${guest.state} 状態のため削除できません(Draft/Revokedのみ削除可)`
+    );
   }
 }
 
