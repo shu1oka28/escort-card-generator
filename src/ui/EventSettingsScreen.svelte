@@ -1,5 +1,4 @@
 <script>
-  import { untrack } from 'svelte';
   import CropDialog from './CropDialog.svelte';
   import { LOGO_PROFILE, ICON_PROFILE } from '../media/imageProcessor.js';
   import { COLOR_PRESETS, COLOR_PRESET_HEX } from '../domain/eventSettings.js';
@@ -8,24 +7,15 @@
 
   const isPro = $derived(app.usage?.isPro ?? false);
 
-  let draft = $state(untrack(() => ({ ...app.eventSettings })));
-  $effect(() => {
-    draft = { ...app.eventSettings };
-  });
+  // EventSettingsの更新はWalletWallet APIを呼ばない純粋にローカルな操作なので、
+  // GuestFormのDraft編集と同じく毎回即座に保存する(下書き→明示保存のステップは持たない)。
+  // これは以前、保存前にタブを切り替えると未保存の編集(画像等)が消える事故を招いたための修正。
+  function updateField(field, value) {
+    app.updateEventSettings({ [field]: value });
+  }
 
   let cropTarget = $state(null); // 'logo' | 'icon' | null
   let pendingFile = $state(null);
-  let saved = $state(false);
-
-  function updateField(field, value) {
-    draft = { ...draft, [field]: value };
-    saved = false;
-  }
-
-  function handleSave() {
-    app.updateEventSettings(draft);
-    saved = true;
-  }
 
   function handleFileSelected(target, event) {
     const file = event.currentTarget.files?.[0];
@@ -50,25 +40,41 @@
 
 <section class="event-settings">
   <h2>イベント設定(全招待客共通)</h2>
-  <p class="hint">結婚式の日付・挙式/披露宴の開始時刻など、全員に共通する情報です。</p>
+  <p class="hint">結婚式の日付・挙式/披露宴の開始時刻など、全員に共通する情報です。入力すると自動的に保存されます。</p>
 
   <label>
     結婚式の日付
-    <input value={draft.weddingDate} oninput={(e) => updateField('weddingDate', e.currentTarget.value)} placeholder="例: 1/1" />
+    <input
+      value={app.eventSettings.weddingDate}
+      oninput={(e) => updateField('weddingDate', e.currentTarget.value)}
+      placeholder="例: 1/1"
+    />
   </label>
   <label>
     挙式開始
-    <input value={draft.ceremonyStart} oninput={(e) => updateField('ceremonyStart', e.currentTarget.value)} placeholder="例: 12:00" />
+    <input
+      value={app.eventSettings.ceremonyStart}
+      oninput={(e) => updateField('ceremonyStart', e.currentTarget.value)}
+      placeholder="例: 12:00"
+    />
   </label>
   <label>
     披露宴開始
-    <input value={draft.receptionStart} oninput={(e) => updateField('receptionStart', e.currentTarget.value)} placeholder="例: 13:00" />
+    <input
+      value={app.eventSettings.receptionStart}
+      oninput={(e) => updateField('receptionStart', e.currentTarget.value)}
+      placeholder="例: 13:00"
+    />
   </label>
 
   {#if isPro}
     <label>
       色(16進カラーコード、Pro相当)
-      <input value={draft.color} oninput={(e) => updateField('color', e.currentTarget.value)} placeholder="例: #b91c1c" />
+      <input
+        value={app.eventSettings.color}
+        oninput={(e) => updateField('color', e.currentTarget.value)}
+        placeholder="例: #b91c1c"
+      />
     </label>
     <div class="swatches">
       {#each COLOR_PRESETS as preset (preset)}
@@ -85,7 +91,10 @@
   {:else}
     <label>
       色(プリセットから選択、Free相当)
-      <select value={draft.colorPreset} onchange={(e) => updateField('colorPreset', e.currentTarget.value)}>
+      <select
+        value={app.eventSettings.colorPreset}
+        onchange={(e) => updateField('colorPreset', e.currentTarget.value)}
+      >
         {#each COLOR_PRESETS as preset (preset)}
           <option value={preset}>{preset}</option>
         {/each}
@@ -98,16 +107,16 @@
       ロゴ画像({LOGO_PROFILE.aspectRatio}:1、Pro相当)
       <input type="file" accept="image/*" onchange={(e) => handleFileSelected('logo', e)} />
     </label>
-    {#if draft.logoImageDataUri}
-      <img class="preview-image" src={draft.logoImageDataUri} alt="logo preview" />
+    {#if app.eventSettings.logoImageDataUri}
+      <img class="preview-image" src={app.eventSettings.logoImageDataUri} alt="logo preview" />
     {/if}
 
     <label>
       アイコン画像({ICON_PROFILE.aspectRatio}:1、Pro相当)
       <input type="file" accept="image/*" onchange={(e) => handleFileSelected('icon', e)} />
     </label>
-    {#if draft.iconImageDataUri}
-      <img class="preview-image" src={draft.iconImageDataUri} alt="icon preview" />
+    {#if app.eventSettings.iconImageDataUri}
+      <img class="preview-image" src={app.eventSettings.iconImageDataUri} alt="icon preview" />
     {/if}
   {:else}
     <p class="hint">ロゴ・アイコン画像はPro相当のプランで利用できます。</p>
@@ -121,11 +130,6 @@
       onCancel={handleCropCancel}
     />
   {/if}
-
-  <div class="actions">
-    <button onclick={handleSave}>保存</button>
-    {#if saved}<span class="saved">保存しました</span>{/if}
-  </div>
 </section>
 
 <style>
@@ -168,14 +172,5 @@
   .hint {
     color: #666;
     font-size: 0.85rem;
-  }
-  .actions {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    margin-top: 0.5rem;
-  }
-  .saved {
-    color: #2e7d32;
   }
 </style>
