@@ -2,12 +2,16 @@
   import { untrack } from 'svelte';
   import CropDialog from './CropDialog.svelte';
   import { STRIP_PROFILE } from '../media/imageProcessor.js';
+  import { FreePlanImageDataLossError } from '../domain/guestStore.js';
 
   let { app, guest } = $props();
 
   const isIssued = $derived(guest.state === 'issued');
   const isRevoked = $derived(guest.state === 'revoked');
-  const isPro = $derived(app.usage?.isPro ?? false);
+  // Q1-B: 「Proプランを利用する予定」がONの間は、実プラン・APIキーの状態に関係なく
+  // Pro相当の入力欄を編集可能にする。実際に送信されるかどうかは発行/更新時に
+  // 本物のプランで判定される(GuestStoreのcheckFreePlanCompatibility)。
+  const canEditProFields = $derived(app.eventSettings.expectsProPlan);
 
   // Draft: appへ即時保存。Issued: ローカルの下書きのみ保持し、
   // 「変更を送信」を押してPUTが成功するまでは確定しない(CI-16)。
@@ -81,16 +85,25 @@
   async function handleSendUpdate() {
     updating = true;
     updateError = '';
+    const fields = {
+      name: draft.name,
+      seat: draft.seat,
+      meetingTime: draft.meetingTime,
+      backFieldEntries: draft.backFieldEntries,
+      stripImageDataUri: draft.stripImageDataUri,
+    };
     try {
-      await app.updateTicket(guest.id, {
-        name: draft.name,
-        seat: draft.seat,
-        meetingTime: draft.meetingTime,
-        backFieldEntries: draft.backFieldEntries,
-        stripImageDataUri: draft.stripImageDataUri,
-      });
+      await app.updateTicket(guest.id, fields);
     } catch (err) {
-      updateError = err.message ?? String(err);
+      if (err instanceof FreePlanImageDataLossError && confirm(`${err.message} このまま続行しますか?`)) {
+        try {
+          await app.updateTicket(guest.id, fields, { acknowledged: true });
+        } catch (err2) {
+          updateError = err2.message ?? String(err2);
+        }
+      } else {
+        updateError = err.message ?? String(err);
+      }
     } finally {
       updating = false;
     }
@@ -155,7 +168,7 @@
     <button type="button" onclick={addBackFieldEntry} disabled={isRevoked}>+ 項目を追加</button>
   </fieldset>
 
-  {#if isPro}
+  {#if canEditProFields}
     <label>
       写真(strip image、{STRIP_PROFILE.aspectRatio}:1にトリミングされます)
       <input type="file" accept="image/*" onchange={handleFileSelected} disabled={isRevoked} />

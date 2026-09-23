@@ -1,6 +1,10 @@
 <script>
   import GuestForm from './GuestForm.svelte';
   import RevokeConfirmScreen from './RevokeConfirmScreen.svelte';
+  import {
+    FreePlanImageDataLossError,
+    IncompatibleColorForFreePlanError,
+  } from '../domain/guestStore.js';
 
   let { app } = $props();
 
@@ -31,6 +35,20 @@
     issueResult = null;
     try {
       issueResult = await app.issueBatch(ids);
+    } catch (err) {
+      if (err instanceof FreePlanImageDataLossError) {
+        if (confirm(`${err.message} このまま続行しますか?`)) {
+          try {
+            issueResult = await app.issueBatch(ids, { acknowledged: true });
+          } catch (err2) {
+            issueResult = { succeeded: [], failed: null, quotaError: err2.message };
+          }
+        }
+      } else if (err instanceof IncompatibleColorForFreePlanError) {
+        issueResult = { succeeded: [], failed: null, quotaError: err.message };
+      } else {
+        throw err;
+      }
     } finally {
       issuing = false;
     }

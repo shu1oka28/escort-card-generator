@@ -8,7 +8,13 @@ import {
   assertCanRevoke,
   assertCanDelete,
 } from './guest.js';
-import { createEventSettings, isEventSettingsComplete, computeExpirationDays } from './eventSettings.js';
+import {
+  createEventSettings,
+  withEventSettingsDefaults,
+  isEventSettingsComplete,
+  computeExpirationDays,
+  isColorIncompatibleWithFreePlan,
+} from './eventSettings.js';
 import {
   issueTicket as apiIssueTicket,
   updateTicket as apiUpdateTicket,
@@ -39,6 +45,23 @@ export class ExpiredEventSettingsError extends Error {
   }
 }
 
+// 実プランがFreeで、色がプリセット外(自由入力のhex)の場合。確認なしで常にブロックする。
+export class IncompatibleColorForFreePlanError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'IncompatibleColorForFreePlanError';
+  }
+}
+
+// 実プランがFreeで、写真(strip/logo/icon)が設定されている場合。UIが確認ダイアログを
+// 出し、ユーザーが続行を選べば{ acknowledged: true }で再度呼び出してもらう。
+export class FreePlanImageDataLossError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'FreePlanImageDataLossError';
+  }
+}
+
 // Interface A(GuestStore): consumerはこの窓口だけを通じてGuestを操作する。
 // LocalStorageのキー構造・WalletWalletの生フィールド名はここから先へ漏らさない。
 export function createGuestStore(deps = {}) {
@@ -57,7 +80,8 @@ export function createGuestStore(deps = {}) {
   const initial = repo.load() ?? { apiKey: '', guests: [], eventSettings: createEventSettings() };
   let apiKey = initial.apiKey ?? '';
   let guests = initial.guests ?? [];
-  let eventSettings = initial.eventSettings ?? createEventSettings();
+  // 古いバージョンのLocalStorage/共有テキストに無いフィールドはデフォルト値で補う。
+  let eventSettings = withEventSettingsDefaults(initial.eventSettings);
 
   function persist() {
     repo.save({ apiKey, guests, eventSettings });
@@ -108,7 +132,8 @@ export function createGuestStore(deps = {}) {
   function replaceAllState(newState) {
     apiKey = newState.apiKey ?? '';
     guests = newState.guests ?? [];
-    eventSettings = newState.eventSettings ?? createEventSettings();
+    // 古いバージョンの共有テキストに無いフィールドはデフォルト値で補う(schemaVersionは維持)。
+    eventSettings = withEventSettingsDefaults(newState.eventSettings);
     persist();
   }
 
@@ -152,6 +177,26 @@ export function createGuestStore(deps = {}) {
     return { ...usage, isPro: isProPlan(usage.plan) };
   }
 
+  // 実プランがFreeの時、Proのつもりで用意したデータとの食い違いを確認する。
+  // 色の不一致は常にブロック(上書きされて意図しない色になる事故を防ぐ)。
+  // 写真は確認ダイアログでの続行を許す(UIがacknowledgedを立てて再呼び出しする)。
+  function checkFreePlanCompatibility(isPro, { hasStripImage, acknowledged }) {
+    if (isPro) return;
+
+    if (isColorIncompatibleWithFreePlan(eventSettings)) {
+      throw new IncompatibleColorForFreePlanError(
+        'WalletWalletのAPIキーがFreeプランです。指定した色(プリセット以外)は反映されません。イベント設定の色をプリセットから選び直すか、APIキーを見直してください。'
+      );
+    }
+
+    const hasProOnlyImages = hasStripImage || Boolean(eventSettings.logoImageDataUri) || Boolean(eventSettings.iconImageDataUri);
+    if (hasProOnlyImages && !acknowledged) {
+      throw new FreePlanImageDataLossError(
+        'WalletWalletのAPIキーがFreeプランです。画像が反映されません。'
+      );
+    }
+  }
+
   // CI-56/57: expirationAt未設定ならnull(無期限)。設定済みで既に過去ならエラー。
   // バッチ処理中に現在時刻が有効期限を追い越しうるため、呼び出しのたびに計算し直す。
   function resolveExpirationDays() {
@@ -168,7 +213,7 @@ export function createGuestStore(deps = {}) {
   // CI-3/CI-9/CI-10/CI-11a/CI-11b: 事前残高チェック→逐次発行→失敗(タイムアウト含む)時は中断。
   // CI-34: EventSettingsの必須項目が空ならAPI呼び出し前にエラーにする。
   // 成功済みguestはIssuedのまま残り、失敗したguest以降はDraftのまま次回issueBatchで再開できる。
-  async function issueBatch(ids) {
+  async function issueBatch(ids, { acknowledged = false } = {}) {
     const targets = ids.map(getGuest).filter((g) => g.state === 'draft' && g.checked);
     if (targets.length === 0) {
       return { succeeded: [], failed: null };
@@ -187,6 +232,10 @@ export function createGuestStore(deps = {}) {
       );
     }
     const isPro = isProPlan(usage.plan);
+    checkFreePlanCompatibility(isPro, {
+      hasStripImage: targets.some((g) => g.stripImageDataUri),
+      acknowledged,
+    });
 
     const succeeded = [];
     for (const guest of targets) {
@@ -204,13 +253,17 @@ export function createGuestStore(deps = {}) {
   }
 
   // CI-12/13/14/15/16: Issued状態のguestのみ対象。PUT成功後にのみローカルへ確定する。
-  async function updateTicket(id, fields = {}) {
+  async function updateTicket(id, fields = {}, { acknowledged = false } = {}) {
     const guest = getGuest(id);
     assertCanUpdate(guest);
     const candidate = { ...guest, ...fields };
 
     const usage = await adapter.checkUsage(apiKey);
     const isPro = isProPlan(usage.plan);
+    checkFreePlanCompatibility(isPro, {
+      hasStripImage: Boolean(candidate.stripImageDataUri),
+      acknowledged,
+    });
     const expirationDays = resolveExpirationDays();
     await adapter.updateTicket(candidate, eventSettings, { apiKey, isPro, expirationDays });
 

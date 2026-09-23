@@ -29,7 +29,25 @@ export function createEventSettings() {
     iconImageDataUri: null,
     // 有効期限日時(ISO8601、+09:00固定)。任意項目、未設定なら無期限(Q1-A)。
     expirationAt: '',
+    // 「Proプランを利用する予定」。ONの間はAPIキー・実プランに関係なく
+    // Pro相当の入力欄(写真・ロゴ・アイコン・自由な色指定)を編集可能にする。
+    // デフォルトON(1ヶ月だけ課金してProを使い切りたいユースケースのため)。
+    expectsProPlan: true,
   };
+}
+
+// 共有用テキストの互換性維持: 古いバージョンのエクスポートに存在しないフィールドは
+// createEventSettingsのデフォルト値で補う(schemaVersionを上げずに済ませる)。
+export function withEventSettingsDefaults(eventSettings) {
+  return { ...createEventSettings(), ...(eventSettings ?? {}) };
+}
+
+// 実プランがFreeの時、colorが6色プリセットのいずれにも一致しない場合はtrue
+// (「Proのつもりで」設定した自由な色がFreeでは使えず、意図しない色になる事故を防ぐ)。
+export function isColorIncompatibleWithFreePlan(eventSettings) {
+  if (!eventSettings.color) return false;
+  const normalized = eventSettings.color.trim().toLowerCase();
+  return !Object.values(COLOR_PRESET_HEX).some((hex) => hex.toLowerCase() === normalized);
 }
 
 // CI-34: issueBatch前の事前検証で使う必須項目の充足チェック。

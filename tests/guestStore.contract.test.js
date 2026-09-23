@@ -4,6 +4,8 @@ import {
   InsufficientQuotaError,
   IncompleteEventSettingsError,
   ExpiredEventSettingsError,
+  IncompatibleColorForFreePlanError,
+  FreePlanImageDataLossError,
 } from '../src/domain/guestStore.js';
 import { GuestStateError } from '../src/domain/guest.js';
 
@@ -164,6 +166,69 @@ describe('issueBatch', () => {
     const [, , options] = issueTicket.mock.calls[0];
     expect(options.expirationDays).toBeNull();
   });
+
+  it('Free相当で色がプリセット外なら、確認なしで常にブロックされる', async () => {
+    const { store, issueTicket } = makeStore({ remaining: 10, plan: 'free' });
+    store.updateEventSettings({ color: '#123456' });
+    const g = store.addGuest();
+    store.setChecked(g.id, true);
+
+    await expect(store.issueBatch([g.id])).rejects.toBeInstanceOf(IncompatibleColorForFreePlanError);
+    expect(issueTicket).not.toHaveBeenCalled();
+  });
+
+  it('Free相当でも色がプリセットと一致していればブロックされない', async () => {
+    const { store, issueTicket } = makeStore({ remaining: 10, plan: 'free' });
+    store.updateEventSettings({ color: '#b91c1c' }); // red相当
+    const g = store.addGuest();
+    store.setChecked(g.id, true);
+
+    await store.issueBatch([g.id]);
+    expect(issueTicket).toHaveBeenCalledTimes(1);
+  });
+
+  it('Free相当で写真(strip image)があるとFreePlanImageDataLossErrorになり、API呼び出しは行われない', async () => {
+    const { store, issueTicket } = makeStore({ remaining: 10, plan: 'free' });
+    const g = store.addGuest();
+    store.updateGuestFields(g.id, { stripImageDataUri: 'data:image/png;base64,AAA' });
+    store.setChecked(g.id, true);
+
+    await expect(store.issueBatch([g.id])).rejects.toBeInstanceOf(FreePlanImageDataLossError);
+    expect(issueTicket).not.toHaveBeenCalled();
+  });
+
+  it('acknowledged:trueを付けて再実行すれば、写真ありでも発行される(Q3-A)', async () => {
+    const { store, issueTicket } = makeStore({ remaining: 10, plan: 'free' });
+    const g = store.addGuest();
+    store.updateGuestFields(g.id, { stripImageDataUri: 'data:image/png;base64,AAA' });
+    store.setChecked(g.id, true);
+
+    const result = await store.issueBatch([g.id], { acknowledged: true });
+    expect(result.succeeded).toEqual([g.id]);
+    expect(issueTicket).toHaveBeenCalledTimes(1);
+  });
+
+  it('Free相当でロゴ/アイコンが設定されている場合もFreePlanImageDataLossErrorになる', async () => {
+    const { store, issueTicket } = makeStore({ remaining: 10, plan: 'free' });
+    store.updateEventSettings({ logoImageDataUri: 'data:image/png;base64,LOGO' });
+    const g = store.addGuest();
+    store.setChecked(g.id, true);
+
+    await expect(store.issueBatch([g.id])).rejects.toBeInstanceOf(FreePlanImageDataLossError);
+    expect(issueTicket).not.toHaveBeenCalled();
+  });
+
+  it('Pro相当なら色・写真の制約チェックは行われない', async () => {
+    const { store, issueTicket } = makeStore({ remaining: 10, plan: 'pro' });
+    store.updateEventSettings({ color: '#123456', logoImageDataUri: 'data:image/png;base64,LOGO' });
+    const g = store.addGuest();
+    store.updateGuestFields(g.id, { stripImageDataUri: 'data:image/png;base64,AAA' });
+    store.setChecked(g.id, true);
+
+    const result = await store.issueBatch([g.id]);
+    expect(result.succeeded).toEqual([g.id]);
+    expect(issueTicket).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('updateTicket', () => {
@@ -212,6 +277,26 @@ describe('updateTicket', () => {
       ExpiredEventSettingsError
     );
     expect(store.getGuest(g.id).seat).not.toBe('NEW-SEAT');
+  });
+
+  it('Free相当で写真ありならFreePlanImageDataLossErrorになり、acknowledged:trueで再実行すれば更新される', async () => {
+    const { store, updateTicket } = makeStore({ plan: 'free' });
+    const g = store.addGuest();
+    store.setChecked(g.id, true);
+    await store.issueBatch([g.id]);
+
+    await expect(
+      store.updateTicket(g.id, { stripImageDataUri: 'data:image/png;base64,AAA' })
+    ).rejects.toBeInstanceOf(FreePlanImageDataLossError);
+    expect(store.getGuest(g.id).stripImageDataUri).toBeFalsy();
+
+    const updated = await store.updateTicket(
+      g.id,
+      { stripImageDataUri: 'data:image/png;base64,AAA' },
+      { acknowledged: true }
+    );
+    expect(updated.stripImageDataUri).toBe('data:image/png;base64,AAA');
+    expect(updateTicket).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -308,5 +393,23 @@ describe('永続化', () => {
     });
     expect(store.getApiKey()).toBe('key-1');
     expect(store.getGuests()).toHaveLength(1);
+  });
+
+  it('古いバージョンの保存済み状態(eventSettings自体が無い/新フィールドが無い)でも復元でき、デフォルト値が補われる', () => {
+    const oldSavedState = {
+      apiKey: 'key-1',
+      guests: [],
+      eventSettings: { ceremonyStart: '13:30', receptionStart: '14:30', weddingDate: '12/19' },
+    };
+    const store = createGuestStore({
+      load: () => oldSavedState,
+      save: vi.fn(),
+      checkUsage: vi.fn(),
+      issueTicket: vi.fn(),
+      updateTicket: vi.fn(),
+      revokeTicket: vi.fn(),
+    });
+    expect(store.getEventSettings().expectsProPlan).toBe(true);
+    expect(store.getEventSettings().ceremonyStart).toBe('13:30');
   });
 });

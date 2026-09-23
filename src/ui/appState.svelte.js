@@ -82,10 +82,12 @@ export function createAppState() {
     refresh();
   }
 
-  // CI-3(Q6): 事前チェックでの不足、CI-34: EventSettings未完成は、この呼び出し元が捕捉して表示する
-  async function issueBatch(ids) {
+  // CI-3(Q6): 事前チェックでの不足、CI-34: EventSettings未完成は、この呼び出し元が捕捉して表示する。
+  // FreePlanImageDataLossError/IncompatibleColorForFreePlanErrorはUI側(GuestList)で
+  // confirm()等の判断が必要なため、ここでは変換せずそのまま投げる。
+  async function issueBatch(ids, options) {
     try {
-      const result = await store.issueBatch(ids);
+      const result = await store.issueBatch(ids, options);
       refresh();
       return result;
     } catch (err) {
@@ -97,8 +99,8 @@ export function createAppState() {
     }
   }
 
-  async function updateTicket(id, fields) {
-    const g = await store.updateTicket(id, fields);
+  async function updateTicket(id, fields, options) {
+    const g = await store.updateTicket(id, fields, options);
     refresh();
     return g;
   }

@@ -5,7 +5,10 @@
 
   let { app } = $props();
 
-  const isPro = $derived(app.usage?.isPro ?? false);
+  // Q1-B: 「Proプランを利用する予定」チェックボックス(デフォルトON)。実プラン・APIキーの
+  // 状態に関係なく、Pro相当の入力欄を編集可能にする。実際の送信可否は発行/更新時に
+  // 本物のプランで判定される(GuestStoreのcheckFreePlanCompatibility)。
+  const canEditProFields = $derived(app.eventSettings.expectsProPlan);
 
   // EventSettingsの更新はWalletWallet APIを呼ばない純粋にローカルな操作なので、
   // GuestFormのDraft編集と同じく毎回即座に保存する(下書き→明示保存のステップは持たない)。
@@ -76,6 +79,15 @@
     />
   </label>
 
+  <label class="checkbox">
+    <input
+      type="checkbox"
+      checked={app.eventSettings.expectsProPlan}
+      onchange={(e) => updateField('expectsProPlan', e.currentTarget.checked)}
+    />
+    Proプランを利用する予定(OFFにするまでは、APIキーが未入力・Freeプランでも写真・ロゴ・アイコン・自由な色を編集できます)
+  </label>
+
   <label>
     有効期限(任意、JST。この日時を過ぎた最初の24時間区切りで失効します)
     <input
@@ -85,7 +97,7 @@
     />
   </label>
 
-  {#if isPro}
+  {#if canEditProFields}
     <label>
       色(16進カラーコード、Pro相当)
       <input
@@ -120,7 +132,7 @@
     </label>
   {/if}
 
-  {#if isPro}
+  {#if canEditProFields}
     <label>
       ロゴ画像({LOGO_PROFILE.aspectRatio}:1、Pro相当)
       <input type="file" accept="image/*" onchange={(e) => handleFileSelected('logo', e)} />
@@ -168,6 +180,10 @@
     flex-direction: column;
     font-size: 0.9rem;
     gap: 0.2rem;
+  }
+  label.checkbox {
+    flex-direction: row;
+    align-items: center;
   }
   input,
   select {

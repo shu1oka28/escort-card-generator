@@ -5,8 +5,11 @@ import {
   deriveLogoText,
   deriveOrganizationName,
   COLOR_PRESETS,
+  COLOR_PRESET_HEX,
   computeExpirationDays,
   toJstIsoString,
+  withEventSettingsDefaults,
+  isColorIncompatibleWithFreePlan,
 } from '../src/domain/eventSettings.js';
 
 describe('CI-34: EventSettingsの必須項目チェック', () => {
@@ -85,5 +88,44 @@ describe('computeExpirationDays(CI-51/52/53)', () => {
     const now = new Date('2026-01-01T00:00:00+09:00');
     const farFuture = '2100-01-01T00:00:00+09:00';
     expect(computeExpirationDays(farFuture, now)).toBe(3650);
+  });
+});
+
+describe('expectsProPlan(Q1-B)', () => {
+  it('デフォルトでONになっている', () => {
+    expect(createEventSettings().expectsProPlan).toBe(true);
+  });
+});
+
+describe('withEventSettingsDefaults: 共有用テキストの互換性維持', () => {
+  it('古いバージョン(expectsProPlan等が無い)のオブジェクトにデフォルト値を補う', () => {
+    const old = { ceremonyStart: '13:30', receptionStart: '14:30', weddingDate: '12/19' };
+    const merged = withEventSettingsDefaults(old);
+    expect(merged.expectsProPlan).toBe(true);
+    expect(merged.ceremonyStart).toBe('13:30');
+  });
+
+  it('undefinedを渡してもデフォルト値を返す', () => {
+    expect(withEventSettingsDefaults(undefined)).toEqual(createEventSettings());
+  });
+
+  it('新しいバージョンの値は上書きされずそのまま使われる', () => {
+    const merged = withEventSettingsDefaults({ expectsProPlan: false });
+    expect(merged.expectsProPlan).toBe(false);
+  });
+});
+
+describe('isColorIncompatibleWithFreePlan', () => {
+  it('colorが空ならfalse(そもそも自由入力していない)', () => {
+    expect(isColorIncompatibleWithFreePlan({ color: '' })).toBe(false);
+  });
+
+  it('colorがプリセットのいずれかと一致すればfalse', () => {
+    expect(isColorIncompatibleWithFreePlan({ color: COLOR_PRESET_HEX.red })).toBe(false);
+    expect(isColorIncompatibleWithFreePlan({ color: COLOR_PRESET_HEX.blue.toUpperCase() })).toBe(false);
+  });
+
+  it('colorがプリセットのいずれにも一致しなければtrue', () => {
+    expect(isColorIncompatibleWithFreePlan({ color: '#123456' })).toBe(true);
   });
 });
