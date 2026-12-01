@@ -91,6 +91,7 @@
       meetingTime: draft.meetingTime,
       backFieldEntries: draft.backFieldEntries,
       stripImageDataUri: draft.stripImageDataUri,
+      colorOverride: draft.colorOverride,
     };
     try {
       await app.updateTicket(guest.id, fields);
@@ -170,6 +171,28 @@
 
   {#if canEditProFields}
     <label>
+      このguestの色(テーブルごとに色分けする場合に入力、例: #b91c1c。空欄ならイベント全体の色を使用)
+      <div class="color-override-row">
+        <input
+          type="color"
+          value={draft.colorOverride || '#000000'}
+          oninput={(e) => commitField('colorOverride', e.currentTarget.value)}
+          disabled={isRevoked}
+        />
+        <input
+          value={draft.colorOverride}
+          oninput={(e) => commitField('colorOverride', e.currentTarget.value)}
+          disabled={isRevoked}
+          placeholder="例: #b91c1c"
+        />
+        {#if draft.colorOverride}
+          <button type="button" onclick={() => commitField('colorOverride', '')} disabled={isRevoked}>
+            クリア
+          </button>
+        {/if}
+      </div>
+    </label>
+    <label>
       写真(strip image、{STRIP_PROFILE.aspectRatio}:1にトリミングされます)
       <input type="file" accept="image/*" onchange={handleFileSelected} disabled={isRevoked} />
     </label>
@@ -235,6 +258,14 @@
     margin-bottom: 0.4rem;
   }
   .entry-row input {
+    flex: 1;
+  }
+  .color-override-row {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .color-override-row input:not([type='color']) {
     flex: 1;
   }
   .image-preview-row {

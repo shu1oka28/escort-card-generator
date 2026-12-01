@@ -125,6 +125,37 @@ describe('CI-36: color/colorPresetの出し分け', () => {
   });
 });
 
+describe('CI-61: guest.colorOverrideはeventSettings.colorより優先される', () => {
+  it('Pro相当でcolorOverrideがあればそれを送る(eventSettings.colorは無視)', () => {
+    const payload = buildPassPayload(
+      sampleGuest({ colorOverride: '#15803d' }),
+      sampleEventSettings({ color: '#ea580c' }),
+      { isPro: true }
+    );
+    expect(payload.color).toBe('#15803d');
+    expect(payload.colorPreset).toBeUndefined();
+  });
+
+  it('Pro相当でcolorOverride未設定ならeventSettings.colorを使う', () => {
+    const payload = buildPassPayload(
+      sampleGuest({ colorOverride: '' }),
+      sampleEventSettings({ color: '#ea580c' }),
+      { isPro: true }
+    );
+    expect(payload.color).toBe('#ea580c');
+  });
+
+  it('Free相当ではcolorOverrideがあってもcolorPresetのみ送る', () => {
+    const payload = buildPassPayload(
+      sampleGuest({ colorOverride: '#15803d' }),
+      sampleEventSettings({ color: '' }),
+      { isPro: false }
+    );
+    expect(payload.colorPreset).toBe('red');
+    expect(payload.color).toBeUndefined();
+  });
+});
+
 // CI-41/CI-42: Free相当では画像系フィールド(strip/logo/icon)を一切含めない
 describe('CI-41/CI-42: プランに応じた画像フィールドの出し分け', () => {
   const eventSettingsWithImages = sampleEventSettings({

@@ -84,8 +84,10 @@ export function buildPassPayload(guest, eventSettings, { isPro, expirationDays }
   };
 
   if (isPro) {
-    if (eventSettings.color) {
-      payload.color = eventSettings.color;
+    // guest.colorOverrideが入力されていればイベント全体の色より優先する(テーブルごとの色分け用)。
+    const effectiveColor = guest.colorOverride || eventSettings.color;
+    if (effectiveColor) {
+      payload.color = effectiveColor;
     } else {
       payload.colorPreset = eventSettings.colorPreset;
     }

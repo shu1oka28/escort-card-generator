@@ -30,6 +30,9 @@ export function createGuest() {
     // 何を載せるかは新郎新婦が自由に決める(Q2-C/Q4-A/Q6-A)。
     backFieldEntries: [],
     stripImageDataUri: null,
+    // このguestだけの背景色(16進)。未入力ならeventSettings.color/colorPresetを使う
+    // (テーブルごとに色を変えたい場合、同じテーブルの各guestへ同じ値を入力する)。
+    colorOverride: '',
     serialNumber: null,
     ticketUrl: null,
   };
@@ -119,5 +122,6 @@ export function duplicateGuest(guest) {
     meetingTime: guest.meetingTime,
     backFieldEntries: guest.backFieldEntries.map((entry) => ({ ...entry })),
     stripImageDataUri: guest.stripImageDataUri,
+    colorOverride: guest.colorOverride,
   };
 }

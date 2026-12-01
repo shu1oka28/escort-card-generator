@@ -180,7 +180,7 @@ export function createGuestStore(deps = {}) {
   // 実プランがFreeの時、Proのつもりで用意したデータとの食い違いを確認する。
   // 色の不一致は常にブロック(上書きされて意図しない色になる事故を防ぐ)。
   // 写真は確認ダイアログでの続行を許す(UIがacknowledgedを立てて再呼び出しする)。
-  function checkFreePlanCompatibility(isPro, { hasStripImage, acknowledged }) {
+  function checkFreePlanCompatibility(isPro, { hasStripImage, hasColorOverride, acknowledged }) {
     if (isPro) return;
 
     if (isColorIncompatibleWithFreePlan(eventSettings)) {
@@ -189,10 +189,16 @@ export function createGuestStore(deps = {}) {
       );
     }
 
-    const hasProOnlyImages = hasStripImage || Boolean(eventSettings.logoImageDataUri) || Boolean(eventSettings.iconImageDataUri);
+    // guestごとの色指定(colorOverride)もstrip/logo/icon画像と同様Pro限定のため、
+    // 写真と合わせて確認ダイアログで続行を許す(acknowledged)扱いにする。
+    const hasProOnlyImages =
+      hasStripImage ||
+      hasColorOverride ||
+      Boolean(eventSettings.logoImageDataUri) ||
+      Boolean(eventSettings.iconImageDataUri);
     if (hasProOnlyImages && !acknowledged) {
       throw new FreePlanImageDataLossError(
-        'WalletWalletのAPIキーがFreeプランです。画像が反映されません。'
+        'WalletWalletのAPIキーがFreeプランです。画像・個別の色指定が反映されません。'
       );
     }
   }
@@ -234,6 +240,7 @@ export function createGuestStore(deps = {}) {
     const isPro = isProPlan(usage.plan);
     checkFreePlanCompatibility(isPro, {
       hasStripImage: targets.some((g) => g.stripImageDataUri),
+      hasColorOverride: targets.some((g) => g.colorOverride),
       acknowledged,
     });
 
@@ -262,6 +269,7 @@ export function createGuestStore(deps = {}) {
     const isPro = isProPlan(usage.plan);
     checkFreePlanCompatibility(isPro, {
       hasStripImage: Boolean(candidate.stripImageDataUri),
+      hasColorOverride: Boolean(candidate.colorOverride),
       acknowledged,
     });
     const expirationDays = resolveExpirationDays();
