@@ -8,6 +8,7 @@ import {
   assertCanRevoke,
   assertCanDelete,
 } from './guest.js';
+import { createTable as createTableEntity, duplicateTable as duplicateTableEntity } from './table.js';
 import {
   createEventSettings,
   withEventSettingsDefaults,
@@ -77,14 +78,20 @@ export function createGuestStore(deps = {}) {
   };
   const now = deps.now ?? (() => new Date());
 
-  const initial = repo.load() ?? { apiKey: '', guests: [], eventSettings: createEventSettings() };
+  const initial = repo.load() ?? {
+    apiKey: '',
+    guests: [],
+    tables: [],
+    eventSettings: createEventSettings(),
+  };
   let apiKey = initial.apiKey ?? '';
   let guests = initial.guests ?? [];
+  let tables = initial.tables ?? [];
   // 古いバージョンのLocalStorage/共有テキストに無いフィールドはデフォルト値で補う。
   let eventSettings = withEventSettingsDefaults(initial.eventSettings);
 
   function persist() {
-    repo.save({ apiKey, guests, eventSettings });
+    repo.save({ apiKey, guests, tables, eventSettings });
   }
 
   function getGuests() {
@@ -99,6 +106,46 @@ export function createGuestStore(deps = {}) {
 
   function replaceGuest(updated) {
     guests = guests.map((g) => (g.id === updated.id ? updated : g));
+    persist();
+  }
+
+  // CI-63: Tableは状態遷移を持たないため、GuestのようなassertCanXガードは不要。
+  function getTables() {
+    return tables;
+  }
+
+  function getTable(id) {
+    if (!id) return null;
+    return tables.find((t) => t.id === id) ?? null;
+  }
+
+  function addTable() {
+    const table = createTableEntity();
+    tables = [...tables, table];
+    persist();
+    return table;
+  }
+
+  function duplicateTable(id) {
+    const source = tables.find((t) => t.id === id);
+    if (!source) throw new Error(`Table not found: ${id}`);
+    const copy = duplicateTableEntity(source);
+    tables = [...tables, copy];
+    persist();
+    return copy;
+  }
+
+  function updateTableFields(id, fields) {
+    const updated = { ...getTable(id), ...fields };
+    tables = tables.map((t) => (t.id === id ? updated : t));
+    persist();
+    return updated;
+  }
+
+  // CI-66: テーブルを削除したら、そのテーブルを参照していたguestの割当を外す(未割当=null)。
+  function deleteTable(id) {
+    tables = tables.filter((t) => t.id !== id);
+    guests = guests.map((g) => (g.tableId === id ? { ...g, tableId: null } : g));
     persist();
   }
 
@@ -126,12 +173,13 @@ export function createGuestStore(deps = {}) {
   // ShareableState(Interface C)専用: GuestStoreの内部表現をそのまま公開しない
   // 変換層を挟むための生アクセス。domain状態ガードは適用しない(一括置換のため)。
   function exportRawState() {
-    return { apiKey, guests, eventSettings };
+    return { apiKey, guests, tables, eventSettings };
   }
 
   function replaceAllState(newState) {
     apiKey = newState.apiKey ?? '';
     guests = newState.guests ?? [];
+    tables = newState.tables ?? [];
     // 古いバージョンの共有テキストに無いフィールドはデフォルト値で補う(schemaVersionは維持)。
     eventSettings = withEventSettingsDefaults(newState.eventSettings);
     persist();
@@ -182,7 +230,7 @@ export function createGuestStore(deps = {}) {
   // 写真は確認ダイアログでの続行を許す(UIがacknowledgedを立てて再呼び出しする)。
   function checkFreePlanCompatibility(
     isPro,
-    { hasStripImage, hasColorOverride, hasLockScreenDates, acknowledged }
+    { hasStripImage, hasTableColor, hasLockScreenDates, acknowledged }
   ) {
     if (isPro) return;
 
@@ -192,18 +240,18 @@ export function createGuestStore(deps = {}) {
       );
     }
 
-    // guestごとの色指定(colorOverride)・Lock-Screen Dates(lockScreenStart/End)も
+    // CI-67: テーブルの色指定(table.color)・Lock-Screen Dates(lockScreenStart/End)も
     // strip/logo/icon画像と同様Pro限定のため、写真と合わせて確認ダイアログでの
     // 続行を許す(acknowledged)扱いにする。
     const hasProOnlyImages =
       hasStripImage ||
-      hasColorOverride ||
+      hasTableColor ||
       hasLockScreenDates ||
       Boolean(eventSettings.logoImageDataUri) ||
       Boolean(eventSettings.iconImageDataUri);
     if (hasProOnlyImages && !acknowledged) {
       throw new FreePlanImageDataLossError(
-        'WalletWalletのAPIキーがFreeプランです。画像・個別の色指定・Lock-Screen Datesが反映されません。'
+        'WalletWalletのAPIキーがFreeプランです。画像・テーブルごとの色指定・Lock-Screen Datesが反映されません。'
       );
     }
   }
@@ -243,9 +291,10 @@ export function createGuestStore(deps = {}) {
       );
     }
     const isPro = isProPlan(usage.plan);
+    const targetTables = targets.map((g) => getTable(g.tableId));
     checkFreePlanCompatibility(isPro, {
-      hasStripImage: targets.some((g) => g.stripImageDataUri),
-      hasColorOverride: targets.some((g) => g.colorOverride),
+      hasStripImage: targetTables.some((t) => t?.stripImageDataUri),
+      hasTableColor: targetTables.some((t) => t?.color),
       hasLockScreenDates: targets.some((g) => g.lockScreenStart || g.lockScreenEnd),
       acknowledged,
     });
@@ -255,7 +304,12 @@ export function createGuestStore(deps = {}) {
       try {
         assertCanIssue(guest);
         const expirationDays = resolveExpirationDays();
-        const result = await adapter.issueTicket(guest, eventSettings, { apiKey, isPro, expirationDays });
+        const table = getTable(guest.tableId);
+        const result = await adapter.issueTicket(guest, eventSettings, table, {
+          apiKey,
+          isPro,
+          expirationDays,
+        });
         replaceGuest(markIssued(guest, result));
         succeeded.push(guest.id);
       } catch (error) {
@@ -273,14 +327,15 @@ export function createGuestStore(deps = {}) {
 
     const usage = await adapter.checkUsage(apiKey);
     const isPro = isProPlan(usage.plan);
+    const table = getTable(candidate.tableId);
     checkFreePlanCompatibility(isPro, {
-      hasStripImage: Boolean(candidate.stripImageDataUri),
-      hasColorOverride: Boolean(candidate.colorOverride),
+      hasStripImage: Boolean(table?.stripImageDataUri),
+      hasTableColor: Boolean(table?.color),
       hasLockScreenDates: Boolean(candidate.lockScreenStart || candidate.lockScreenEnd),
       acknowledged,
     });
     const expirationDays = resolveExpirationDays();
-    await adapter.updateTicket(candidate, eventSettings, { apiKey, isPro, expirationDays });
+    await adapter.updateTicket(candidate, eventSettings, table, { apiKey, isPro, expirationDays });
 
     replaceGuest(candidate);
     return candidate;
@@ -306,6 +361,12 @@ export function createGuestStore(deps = {}) {
     updateGuestFields,
     setChecked,
     deleteGuest,
+    getTables,
+    getTable,
+    addTable,
+    duplicateTable,
+    updateTableFields,
+    deleteTable,
     setApiKey,
     getApiKey,
     getEventSettings,

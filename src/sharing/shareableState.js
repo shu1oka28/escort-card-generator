@@ -1,6 +1,7 @@
-// CI-48: EventSettings新設に伴う破壊的変更。未リリースのため移行処理は実装しない
-// (v1データはimportできずShareableStateFormatErrorになる。ユーザー承認済み)。
-const SCHEMA_VERSION = 2;
+// CI-48/CI-68: Table新設に伴う破壊的変更(guest.seat/colorOverride/stripImageDataUriを
+// 廃止しtableIdへ一本化)。未リリースのため移行処理は実装しない
+// (v2以前のデータはimportできずShareableStateFormatErrorになる。ユーザー承認済み)。
+const SCHEMA_VERSION = 3;
 
 export class ShareableStateFormatError extends Error {
   constructor(message) {
@@ -47,12 +48,17 @@ function diff(current, incoming) {
   const eventSettingsChanged =
     JSON.stringify(current.eventSettings) !== JSON.stringify(incoming.eventSettings);
 
+  // CI-68: Tableも一括上書き対象。件数差分のみ(Guestのような1件ごとの追加/変更/削除内訳は持たない)。
+  const tablesChanged =
+    JSON.stringify(current.tables ?? []) !== JSON.stringify(incoming.tables ?? []);
+
   return {
     added,
     changed,
     removed,
     apiKeyChanged: current.apiKey !== incoming.apiKey,
     eventSettingsChanged,
+    tablesChanged,
   };
 }
 
@@ -105,6 +111,7 @@ export function createShareableState(store) {
         store.replaceAllState({
           apiKey: incoming.apiKey,
           guests: incoming.guests,
+          tables: incoming.tables,
           eventSettings: incoming.eventSettings,
         });
       },

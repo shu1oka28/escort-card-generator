@@ -15,6 +15,10 @@
 
   const revokeTarget = $derived(app.guests.find((g) => g.id === revokeTargetId) ?? null);
 
+  function tableNameFor(tableId) {
+    return app.tables.find((t) => t.id === tableId)?.name ?? '';
+  }
+
   function toggleExpand(id) {
     expandedId = expandedId === id ? null : id;
   }
@@ -99,7 +103,7 @@
             />
           </td>
           <td>{guest.name || '(未入力)'}</td>
-          <td>{guest.seat}</td>
+          <td>{tableNameFor(guest.tableId)}</td>
           <td>{guest.state}</td>
           <td class="link-cell">
             {#if guest.state === 'issued' && guest.ticketUrl}

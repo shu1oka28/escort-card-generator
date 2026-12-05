@@ -68,9 +68,9 @@ describe('CI-7: Issued状態はserialNumberを必ず持つ', () => {
 describe('CI-15: 更新はserialNumberを変更しない', () => {
   it('applyUpdatedFieldsはserialNumberを保持する', () => {
     const guest = issuedGuest();
-    const updated = applyUpdatedFields(guest, { seat: 'A-12' });
+    const updated = applyUpdatedFields(guest, { tableId: 'table-1' });
     expect(updated.serialNumber).toBe(guest.serialNumber);
-    expect(updated.seat).toBe('A-12');
+    expect(updated.tableId).toBe('table-1');
   });
 });
 
@@ -93,11 +93,11 @@ describe('CI-23/24/25: 複製の意味', () => {
   it('氏名には"(copy) "が付き、他フィールドは引き継がれる', () => {
     const original = createGuest();
     original.name = '田中太郎';
-    original.seat = 'A-1';
+    original.tableId = 'table-1';
     original.backFieldEntries = [{ label: '着付け', value: '10:00 @ サロン' }];
     const copy = duplicateGuest(original);
     expect(copy.name).toBe('(copy) 田中太郎');
-    expect(copy.seat).toBe('A-1');
+    expect(copy.tableId).toBe('table-1');
     expect(copy.id).not.toBe(original.id);
     expect(copy.backFieldEntries).toEqual(original.backFieldEntries);
     expect(copy.backFieldEntries).not.toBe(original.backFieldEntries);

@@ -137,7 +137,7 @@ describe('issueBatch', () => {
 
     await store.issueBatch([g.id]);
 
-    const [, , options] = issueTicket.mock.calls[0];
+    const [, , , options] = issueTicket.mock.calls[0];
     expect(options.expirationDays).toBe(1);
   });
 
@@ -163,7 +163,7 @@ describe('issueBatch', () => {
 
     await store.issueBatch([g.id]);
 
-    const [, , options] = issueTicket.mock.calls[0];
+    const [, , , options] = issueTicket.mock.calls[0];
     expect(options.expirationDays).toBeNull();
   });
 
@@ -187,10 +187,12 @@ describe('issueBatch', () => {
     expect(issueTicket).toHaveBeenCalledTimes(1);
   });
 
-  it('Free相当で写真(strip image)があるとFreePlanImageDataLossErrorになり、API呼び出しは行われない', async () => {
+  it('Free相当でテーブルに写真(strip image)があるとFreePlanImageDataLossErrorになり、API呼び出しは行われない', async () => {
     const { store, issueTicket } = makeStore({ remaining: 10, plan: 'free' });
+    const t = store.addTable();
+    store.updateTableFields(t.id, { stripImageDataUri: 'data:image/png;base64,AAA' });
     const g = store.addGuest();
-    store.updateGuestFields(g.id, { stripImageDataUri: 'data:image/png;base64,AAA' });
+    store.updateGuestFields(g.id, { tableId: t.id });
     store.setChecked(g.id, true);
 
     await expect(store.issueBatch([g.id])).rejects.toBeInstanceOf(FreePlanImageDataLossError);
@@ -199,8 +201,10 @@ describe('issueBatch', () => {
 
   it('acknowledged:trueを付けて再実行すれば、写真ありでも発行される(Q3-A)', async () => {
     const { store, issueTicket } = makeStore({ remaining: 10, plan: 'free' });
+    const t = store.addTable();
+    store.updateTableFields(t.id, { stripImageDataUri: 'data:image/png;base64,AAA' });
     const g = store.addGuest();
-    store.updateGuestFields(g.id, { stripImageDataUri: 'data:image/png;base64,AAA' });
+    store.updateGuestFields(g.id, { tableId: t.id });
     store.setChecked(g.id, true);
 
     const result = await store.issueBatch([g.id], { acknowledged: true });
@@ -208,10 +212,12 @@ describe('issueBatch', () => {
     expect(issueTicket).toHaveBeenCalledTimes(1);
   });
 
-  it('Free相当でguest.colorOverrideがあるとFreePlanImageDataLossErrorになる(CI-61)', async () => {
+  it('Free相当でtable.colorがあるとFreePlanImageDataLossErrorになる(CI-65)', async () => {
     const { store, issueTicket } = makeStore({ remaining: 10, plan: 'free' });
+    const t = store.addTable();
+    store.updateTableFields(t.id, { color: '#15803d' });
     const g = store.addGuest();
-    store.updateGuestFields(g.id, { colorOverride: '#15803d' });
+    store.updateGuestFields(g.id, { tableId: t.id });
     store.setChecked(g.id, true);
 
     await expect(store.issueBatch([g.id])).rejects.toBeInstanceOf(FreePlanImageDataLossError);
@@ -241,8 +247,10 @@ describe('issueBatch', () => {
   it('Pro相当なら色・写真の制約チェックは行われない', async () => {
     const { store, issueTicket } = makeStore({ remaining: 10, plan: 'pro' });
     store.updateEventSettings({ color: '#123456', logoImageDataUri: 'data:image/png;base64,LOGO' });
+    const t = store.addTable();
+    store.updateTableFields(t.id, { stripImageDataUri: 'data:image/png;base64,AAA' });
     const g = store.addGuest();
-    store.updateGuestFields(g.id, { stripImageDataUri: 'data:image/png;base64,AAA' });
+    store.updateGuestFields(g.id, { tableId: t.id });
     store.setChecked(g.id, true);
 
     const result = await store.issueBatch([g.id]);
@@ -255,7 +263,9 @@ describe('updateTicket', () => {
   it('CI-12/13: Draft状態のguestは更新できない', async () => {
     const { store } = makeStore();
     const g = store.addGuest();
-    await expect(store.updateTicket(g.id, { seat: 'A-1' })).rejects.toBeInstanceOf(GuestStateError);
+    await expect(store.updateTicket(g.id, { tableId: 'table-1' })).rejects.toBeInstanceOf(
+      GuestStateError
+    );
   });
 
   it('CI-16: PUT失敗時、ローカルのフィールドは更新前のまま保持される', async () => {
@@ -267,8 +277,8 @@ describe('updateTicket', () => {
     store.setChecked(g.id, true);
     await store.issueBatch([g.id]);
 
-    await expect(store.updateTicket(g.id, { seat: 'NEW-SEAT' })).rejects.toThrow('put failed');
-    expect(store.getGuest(g.id).seat).not.toBe('NEW-SEAT');
+    await expect(store.updateTicket(g.id, { tableId: 'table-1' })).rejects.toThrow('put failed');
+    expect(store.getGuest(g.id).tableId).not.toBe('table-1');
   });
 
   it('成功時はローカルのフィールドが更新される', async () => {
@@ -277,9 +287,9 @@ describe('updateTicket', () => {
     store.setChecked(g.id, true);
     await store.issueBatch([g.id]);
 
-    const updated = await store.updateTicket(g.id, { seat: 'NEW-SEAT' });
-    expect(updated.seat).toBe('NEW-SEAT');
-    expect(store.getGuest(g.id).seat).toBe('NEW-SEAT');
+    const updated = await store.updateTicket(g.id, { tableId: 'table-1' });
+    expect(updated.tableId).toBe('table-1');
+    expect(store.getGuest(g.id).tableId).toBe('table-1');
   });
 
   it('CI-56: expirationAtが更新時点で既に過去ならErrorになり、フィールドも更新されない', async () => {
@@ -293,29 +303,27 @@ describe('updateTicket', () => {
     store.updateEventSettings({ expirationAt: '2026-12-19T16:00:00+09:00' });
     now.value = new Date('2026-12-19T17:00:00+09:00');
 
-    await expect(store.updateTicket(g.id, { seat: 'NEW-SEAT' })).rejects.toBeInstanceOf(
+    await expect(store.updateTicket(g.id, { tableId: 'table-1' })).rejects.toBeInstanceOf(
       ExpiredEventSettingsError
     );
-    expect(store.getGuest(g.id).seat).not.toBe('NEW-SEAT');
+    expect(store.getGuest(g.id).tableId).not.toBe('table-1');
   });
 
-  it('Free相当で写真ありならFreePlanImageDataLossErrorになり、acknowledged:trueで再実行すれば更新される', async () => {
+  it('Free相当でテーブルに写真ありならFreePlanImageDataLossErrorになり、acknowledged:trueで再実行すれば更新される', async () => {
     const { store, updateTicket } = makeStore({ plan: 'free' });
+    const t = store.addTable();
+    store.updateTableFields(t.id, { stripImageDataUri: 'data:image/png;base64,AAA' });
     const g = store.addGuest();
     store.setChecked(g.id, true);
     await store.issueBatch([g.id]);
 
-    await expect(
-      store.updateTicket(g.id, { stripImageDataUri: 'data:image/png;base64,AAA' })
-    ).rejects.toBeInstanceOf(FreePlanImageDataLossError);
-    expect(store.getGuest(g.id).stripImageDataUri).toBeFalsy();
-
-    const updated = await store.updateTicket(
-      g.id,
-      { stripImageDataUri: 'data:image/png;base64,AAA' },
-      { acknowledged: true }
+    await expect(store.updateTicket(g.id, { tableId: t.id })).rejects.toBeInstanceOf(
+      FreePlanImageDataLossError
     );
-    expect(updated.stripImageDataUri).toBe('data:image/png;base64,AAA');
+    expect(store.getGuest(g.id).tableId).not.toBe(t.id);
+
+    const updated = await store.updateTicket(g.id, { tableId: t.id }, { acknowledged: true });
+    expect(updated.tableId).toBe(t.id);
     expect(updateTicket).toHaveBeenCalledTimes(1);
   });
 });

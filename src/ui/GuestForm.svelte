@@ -1,7 +1,5 @@
 <script>
   import { untrack } from 'svelte';
-  import CropDialog from './CropDialog.svelte';
-  import { STRIP_PROFILE } from '../media/imageProcessor.js';
   import { FreePlanImageDataLossError } from '../domain/guestStore.js';
   import { toJstIsoString } from '../domain/eventSettings.js';
 
@@ -30,8 +28,6 @@
     commitField(field, toJstIsoString(value));
   }
 
-  let showCropDialog = $state(false);
-  let pendingFile = $state(null);
   let updateError = $state('');
   let updating = $state(false);
   let linkCopied = $state(false);
@@ -73,35 +69,14 @@
     );
   }
 
-  function handleFileSelected(event) {
-    const file = event.currentTarget.files?.[0];
-    if (file) {
-      pendingFile = file;
-      showCropDialog = true;
-    }
-  }
-
-  function handleCropConfirm(dataUri) {
-    showCropDialog = false;
-    pendingFile = null;
-    commitField('stripImageDataUri', dataUri);
-  }
-
-  function handleCropCancel() {
-    showCropDialog = false;
-    pendingFile = null;
-  }
-
   async function handleSendUpdate() {
     updating = true;
     updateError = '';
     const fields = {
       name: draft.name,
-      seat: draft.seat,
+      tableId: draft.tableId,
       meetingTime: draft.meetingTime,
       backFieldEntries: draft.backFieldEntries,
-      stripImageDataUri: draft.stripImageDataUri,
-      colorOverride: draft.colorOverride,
       lockScreenStart: draft.lockScreenStart,
       lockScreenEnd: draft.lockScreenEnd,
     };
@@ -143,11 +118,16 @@
   </label>
   <label>
     テーブル
-    <input
-      value={draft.seat}
-      oninput={(e) => commitField('seat', e.currentTarget.value)}
+    <select
+      value={draft.tableId ?? ''}
+      onchange={(e) => commitField('tableId', e.currentTarget.value || null)}
       disabled={isRevoked}
-    />
+    >
+      <option value="">(未割当)</option>
+      {#each app.tables as table (table.id)}
+        <option value={table.id}>{table.name || '(名称未設定)'}</option>
+      {/each}
+    </select>
   </label>
   <label>
     集合時刻(ホテル到着時刻)
@@ -182,28 +162,6 @@
   </fieldset>
 
   {#if canEditProFields}
-    <label>
-      このguestの色(テーブルごとに色分けする場合に入力、例: #b91c1c。空欄ならイベント全体の色を使用)
-      <div class="color-override-row">
-        <input
-          type="color"
-          value={draft.colorOverride || '#000000'}
-          oninput={(e) => commitField('colorOverride', e.currentTarget.value)}
-          disabled={isRevoked}
-        />
-        <input
-          value={draft.colorOverride}
-          oninput={(e) => commitField('colorOverride', e.currentTarget.value)}
-          disabled={isRevoked}
-          placeholder="例: #b91c1c"
-        />
-        {#if draft.colorOverride}
-          <button type="button" onclick={() => commitField('colorOverride', '')} disabled={isRevoked}>
-            クリア
-          </button>
-        {/if}
-      </div>
-    </label>
     <fieldset class="lock-screen-dates">
       <legend>
         Lock-Screen Dates(ロック画面に表示する期間、任意。両方空欄なら設定しない。片方のみ入力なら単一の日時として、両方入力なら期間として設定されます)
@@ -227,27 +185,6 @@
         />
       </label>
     </fieldset>
-    <label>
-      写真(strip image、{STRIP_PROFILE.aspectRatio}:1にトリミングされます)
-      <input type="file" accept="image/*" onchange={handleFileSelected} disabled={isRevoked} />
-    </label>
-    {#if draft.stripImageDataUri}
-      <div class="image-preview-row">
-        <img class="strip-preview" src={draft.stripImageDataUri} alt="strip preview" />
-        <button type="button" onclick={() => commitField('stripImageDataUri', null)} disabled={isRevoked}>
-          画像を削除
-        </button>
-      </div>
-    {/if}
-  {/if}
-
-  {#if showCropDialog && pendingFile}
-    <CropDialog
-      file={pendingFile}
-      profile={STRIP_PROFILE}
-      onConfirm={handleCropConfirm}
-      onCancel={handleCropCancel}
-    />
   {/if}
 
   {#if isIssued}
@@ -279,7 +216,8 @@
     font-size: 0.9rem;
     gap: 0.2rem;
   }
-  input {
+  input,
+  select {
     padding: 0.4rem;
   }
   .back-field-entries,
@@ -303,24 +241,6 @@
   }
   .entry-row input {
     flex: 1;
-  }
-  .color-override-row {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-  }
-  .color-override-row input:not([type='color']) {
-    flex: 1;
-  }
-  .image-preview-row {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-  }
-  .strip-preview {
-    max-width: 20rem;
-    aspect-ratio: 3 / 1;
-    object-fit: cover;
   }
   .error {
     color: #b00020;

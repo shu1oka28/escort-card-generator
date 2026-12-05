@@ -45,7 +45,7 @@ describe('exportState / importState', () => {
     const store = makeStore();
     store.setApiKey('key');
     const g = store.addGuest();
-    store.updateGuestFields(g.id, { name: '田中太郎', seat: '新郎友人A-1' });
+    store.updateGuestFields(g.id, { name: '田中太郎', tableId: 'table-1' });
     const shareable = createShareableState(store);
 
     const text = shareable.exportState();
@@ -56,7 +56,7 @@ describe('exportState / importState', () => {
     apply();
 
     expect(otherStore.getGuests()[0].name).toBe('田中太郎');
-    expect(otherStore.getGuests()[0].seat).toBe('新郎友人A-1');
+    expect(otherStore.getGuests()[0].tableId).toBe('table-1');
   });
 
   it('変更なしの再importはadded/changed/removedすべて0になる', () => {
@@ -73,6 +73,7 @@ describe('exportState / importState', () => {
       removed: 0,
       apiKeyChanged: false,
       eventSettingsChanged: false,
+      tablesChanged: false,
     });
   });
 
@@ -102,8 +103,8 @@ describe('exportState / importState', () => {
     const shareable = createShareableState(store);
     const text = shareable.exportState();
 
-    store.updateGuestFields(g.id, { seat: 'B-2' });
-    const { summary } = shareable.importState(text); // 古いエクスポート内容(seat変更前)をimport
+    store.updateGuestFields(g.id, { tableId: 'table-2' });
+    const { summary } = shareable.importState(text); // 古いエクスポート内容(tableId変更前)をimport
 
     expect(summary.changed).toBe(1);
   });

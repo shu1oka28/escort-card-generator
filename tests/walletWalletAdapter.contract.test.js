@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createGuest } from '../src/domain/guest.js';
+import { createTable } from '../src/domain/table.js';
 import { createEventSettings } from '../src/domain/eventSettings.js';
 import {
   buildPassPayload,
@@ -16,12 +17,19 @@ function sampleGuest(overrides = {}) {
   return {
     ...createGuest(),
     name: 'テストデータ',
-    seat: 'テーブル1',
     meetingTime: '12:20',
     backFieldEntries: [
       { label: '着付け', value: '1/1 10:00 @ 衣装室' },
       { label: 'メッセージ', value: 'おめでとう!' },
     ],
+    ...overrides,
+  };
+}
+
+function sampleTable(overrides = {}) {
+  return {
+    ...createTable(),
+    name: 'テーブル1',
     stripImageDataUri: 'data:image/png;base64,AAAA',
     ...overrides,
   };
@@ -41,13 +49,15 @@ function sampleEventSettings(overrides = {}) {
 describe('CI-27/CI-40: 氏名除外フィルタ', () => {
   it('氏名フィールドの値がリクエストボディのどこにも出現しない', () => {
     const guest = sampleGuest();
-    const payload = buildPassPayload(guest, sampleEventSettings(), { isPro: true });
+    const payload = buildPassPayload(guest, sampleEventSettings(), sampleTable(), { isPro: true });
     const serialized = JSON.stringify(payload);
     expect(serialized).not.toContain(guest.name);
   });
 
   it('テーブル・集合時刻・挙式開始・披露宴開始・backFieldEntryは含まれる', () => {
-    const payload = buildPassPayload(sampleGuest(), sampleEventSettings(), { isPro: true });
+    const payload = buildPassPayload(sampleGuest(), sampleEventSettings(), sampleTable(), {
+      isPro: true,
+    });
     const serialized = JSON.stringify(payload);
     expect(serialized).toContain('テーブル1');
     expect(serialized).toContain('12:20');
@@ -59,7 +69,9 @@ describe('CI-27/CI-40: 氏名除外フィルタ', () => {
 
 describe('CI-35: logoText/organizationNameの自動生成', () => {
   it('日付のみから生成し、直接指定できない', () => {
-    const payload = buildPassPayload(sampleGuest(), sampleEventSettings(), { isPro: true });
+    const payload = buildPassPayload(sampleGuest(), sampleEventSettings(), sampleTable(), {
+      isPro: true,
+    });
     expect(payload.logoText).toBe('1/1 Escort Card');
     expect(payload.organizationName).toBe('1/1 Wedding Party');
   });
@@ -67,14 +79,18 @@ describe('CI-35: logoText/organizationNameの自動生成', () => {
 
 describe('CI-37: primaryFieldsは使わない', () => {
   it('payloadにprimaryFieldsキーが存在しない', () => {
-    const payload = buildPassPayload(sampleGuest(), sampleEventSettings(), { isPro: true });
+    const payload = buildPassPayload(sampleGuest(), sampleEventSettings(), sampleTable(), {
+      isPro: true,
+    });
     expect(payload.primaryFields).toBeUndefined();
   });
 });
 
 describe('CI-38: secondaryFieldsは4項目・この順序', () => {
   it('集合時刻・挙式開始・披露宴開始・テーブルの順', () => {
-    const payload = buildPassPayload(sampleGuest(), sampleEventSettings(), { isPro: true });
+    const payload = buildPassPayload(sampleGuest(), sampleEventSettings(), sampleTable(), {
+      isPro: true,
+    });
     expect(payload.secondaryFields).toEqual([
       { label: '集合時刻', value: '12:20' },
       { label: '挙式開始', value: '13:30' },
@@ -82,11 +98,23 @@ describe('CI-38: secondaryFieldsは4項目・この順序', () => {
       { label: 'テーブル', value: 'テーブル1' },
     ]);
   });
+
+  it('テーブル未割当(table=null)ならテーブル名は空文字', () => {
+    const payload = buildPassPayload(sampleGuest(), sampleEventSettings(), null, { isPro: true });
+    expect(payload.secondaryFields).toEqual([
+      { label: '集合時刻', value: '12:20' },
+      { label: '挙式開始', value: '13:30' },
+      { label: '披露宴開始', value: '14:30' },
+      { label: 'テーブル', value: '' },
+    ]);
+  });
 });
 
 describe('CI-39: backFieldsはbackFieldEntriesをそのまま変換', () => {
   it('changeMessageは付与しない', () => {
-    const payload = buildPassPayload(sampleGuest(), sampleEventSettings(), { isPro: true });
+    const payload = buildPassPayload(sampleGuest(), sampleEventSettings(), sampleTable(), {
+      isPro: true,
+    });
     expect(payload.backFields).toEqual([
       { label: '着付け', value: '1/1 10:00 @ 衣装室' },
       { label: 'メッセージ', value: 'おめでとう!' },
@@ -100,16 +128,18 @@ describe('CI-36: color/colorPresetの出し分け', () => {
     const payload = buildPassPayload(
       sampleGuest(),
       sampleEventSettings({ color: '#ea580c' }),
+      sampleTable({ color: '' }),
       { isPro: false }
     );
     expect(payload.colorPreset).toBe('red');
     expect(payload.color).toBeUndefined();
   });
 
-  it('Pro相当でcolorが設定されていればcolorのみ送る', () => {
+  it('Pro相当でeventSettings.colorが設定されていればcolorのみ送る', () => {
     const payload = buildPassPayload(
       sampleGuest(),
       sampleEventSettings({ color: '#ea580c' }),
+      sampleTable({ color: '' }),
       { isPro: true }
     );
     expect(payload.color).toBe('#ea580c');
@@ -117,42 +147,55 @@ describe('CI-36: color/colorPresetの出し分け', () => {
   });
 
   it('Pro相当でもcolor未設定ならcolorPresetを送る', () => {
-    const payload = buildPassPayload(sampleGuest(), sampleEventSettings({ color: '' }), {
-      isPro: true,
-    });
+    const payload = buildPassPayload(
+      sampleGuest(),
+      sampleEventSettings({ color: '' }),
+      sampleTable({ color: '' }),
+      { isPro: true }
+    );
     expect(payload.colorPreset).toBe('red');
     expect(payload.color).toBeUndefined();
   });
 });
 
-describe('CI-61: guest.colorOverrideはeventSettings.colorより優先される', () => {
-  it('Pro相当でcolorOverrideがあればそれを送る(eventSettings.colorは無視)', () => {
+describe('CI-65: table.colorはeventSettings.colorより優先される', () => {
+  it('Pro相当でtable.colorがあればそれを送る(eventSettings.colorは無視)', () => {
     const payload = buildPassPayload(
-      sampleGuest({ colorOverride: '#15803d' }),
+      sampleGuest(),
       sampleEventSettings({ color: '#ea580c' }),
+      sampleTable({ color: '#15803d' }),
       { isPro: true }
     );
     expect(payload.color).toBe('#15803d');
     expect(payload.colorPreset).toBeUndefined();
   });
 
-  it('Pro相当でcolorOverride未設定ならeventSettings.colorを使う', () => {
+  it('Pro相当でtable.color未設定ならeventSettings.colorを使う', () => {
     const payload = buildPassPayload(
-      sampleGuest({ colorOverride: '' }),
+      sampleGuest(),
       sampleEventSettings({ color: '#ea580c' }),
+      sampleTable({ color: '' }),
       { isPro: true }
     );
     expect(payload.color).toBe('#ea580c');
   });
 
-  it('Free相当ではcolorOverrideがあってもcolorPresetのみ送る', () => {
+  it('Free相当ではtable.colorがあってもcolorPresetのみ送る', () => {
     const payload = buildPassPayload(
-      sampleGuest({ colorOverride: '#15803d' }),
+      sampleGuest(),
       sampleEventSettings({ color: '' }),
+      sampleTable({ color: '#15803d' }),
       { isPro: false }
     );
     expect(payload.colorPreset).toBe('red');
     expect(payload.color).toBeUndefined();
+  });
+
+  it('テーブル未割当(table=null)ならeventSettings.colorを使う', () => {
+    const payload = buildPassPayload(sampleGuest(), sampleEventSettings({ color: '#ea580c' }), null, {
+      isPro: true,
+    });
+    expect(payload.color).toBe('#ea580c');
   });
 });
 
@@ -161,6 +204,7 @@ describe('CI-62: Lock-Screen Dates(relevantDates)の出し分け', () => {
     const payload = buildPassPayload(
       sampleGuest({ lockScreenStart: '2026-12-19T11:00:00+09:00', lockScreenEnd: '2026-12-19T17:00:00+09:00' }),
       sampleEventSettings(),
+      sampleTable(),
       { isPro: true }
     );
     expect(payload.relevantDates).toEqual([
@@ -172,6 +216,7 @@ describe('CI-62: Lock-Screen Dates(relevantDates)の出し分け', () => {
     const payload = buildPassPayload(
       sampleGuest({ lockScreenStart: '2026-12-19T11:00:00+09:00', lockScreenEnd: '' }),
       sampleEventSettings(),
+      sampleTable(),
       { isPro: true }
     );
     expect(payload.relevantDates).toEqual([{ date: '2026-12-19T11:00:00+09:00' }]);
@@ -181,6 +226,7 @@ describe('CI-62: Lock-Screen Dates(relevantDates)の出し分け', () => {
     const payload = buildPassPayload(
       sampleGuest({ lockScreenStart: '', lockScreenEnd: '2026-12-19T17:00:00+09:00' }),
       sampleEventSettings(),
+      sampleTable(),
       { isPro: true }
     );
     expect(payload.relevantDates).toEqual([{ date: '2026-12-19T17:00:00+09:00' }]);
@@ -190,6 +236,7 @@ describe('CI-62: Lock-Screen Dates(relevantDates)の出し分け', () => {
     const payload = buildPassPayload(
       sampleGuest({ lockScreenStart: '', lockScreenEnd: '' }),
       sampleEventSettings(),
+      sampleTable(),
       { isPro: true }
     );
     expect(payload.relevantDates).toBeUndefined();
@@ -199,6 +246,7 @@ describe('CI-62: Lock-Screen Dates(relevantDates)の出し分け', () => {
     const payload = buildPassPayload(
       sampleGuest({ lockScreenStart: '2026-12-19T11:00:00+09:00', lockScreenEnd: '2026-12-19T17:00:00+09:00' }),
       sampleEventSettings(),
+      sampleTable(),
       { isPro: false }
     );
     expect(payload.relevantDates).toBeUndefined();
@@ -213,23 +261,32 @@ describe('CI-41/CI-42: プランに応じた画像フィールドの出し分け
   });
 
   it('Pro相当ではstrip/logo/iconすべて含む', () => {
-    const payload = buildPassPayload(sampleGuest(), eventSettingsWithImages, { isPro: true });
+    const payload = buildPassPayload(sampleGuest(), eventSettingsWithImages, sampleTable(), {
+      isPro: true,
+    });
     expect(payload.stripURL).toBe('data:image/png;base64,AAAA');
     expect(payload.logoURL).toBe('data:image/png;base64,LOGO');
     expect(payload.iconURL).toBe('data:image/png;base64,ICON');
   });
 
   it('Free相当ではstrip/logo/iconすべて含まない', () => {
-    const payload = buildPassPayload(sampleGuest(), eventSettingsWithImages, { isPro: false });
+    const payload = buildPassPayload(sampleGuest(), eventSettingsWithImages, sampleTable(), {
+      isPro: false,
+    });
     expect(payload.stripURL).toBeUndefined();
     expect(payload.logoURL).toBeUndefined();
     expect(payload.iconURL).toBeUndefined();
+  });
+
+  it('テーブル未割当(table=null)ならstripURLを含まない', () => {
+    const payload = buildPassPayload(sampleGuest(), eventSettingsWithImages, null, { isPro: true });
+    expect(payload.stripURL).toBeUndefined();
   });
 });
 
 describe('CI-59/60: expirationDaysの出し分け', () => {
   it('expirationDaysが渡されればpayloadに含める', () => {
-    const payload = buildPassPayload(sampleGuest(), sampleEventSettings(), {
+    const payload = buildPassPayload(sampleGuest(), sampleEventSettings(), sampleTable(), {
       isPro: true,
       expirationDays: 3,
     });
@@ -237,12 +294,14 @@ describe('CI-59/60: expirationDaysの出し分け', () => {
   });
 
   it('expirationDaysが渡されなければpayloadに含めない(無期限)', () => {
-    const payload = buildPassPayload(sampleGuest(), sampleEventSettings(), { isPro: true });
+    const payload = buildPassPayload(sampleGuest(), sampleEventSettings(), sampleTable(), {
+      isPro: true,
+    });
     expect(payload.expirationDays).toBeUndefined();
   });
 
   it('expirationDaysがnullの場合もpayloadに含めない', () => {
-    const payload = buildPassPayload(sampleGuest(), sampleEventSettings(), {
+    const payload = buildPassPayload(sampleGuest(), sampleEventSettings(), sampleTable(), {
       isPro: true,
       expirationDays: null,
     });
@@ -280,7 +339,10 @@ describe('API呼び出し', () => {
       json: async () => ({ serialNumber: 'SN-1', shareUrl: 'https://example.test/t/1' }),
     });
 
-    const result = await issueTicket(sampleGuest(), sampleEventSettings(), { apiKey: 'key', isPro: true });
+    const result = await issueTicket(sampleGuest(), sampleEventSettings(), sampleTable(), {
+      apiKey: 'key',
+      isPro: true,
+    });
 
     expect(result).toEqual({ serialNumber: 'SN-1', ticketUrl: 'https://example.test/t/1' });
     const [url, options] = global.fetch.mock.calls[0];
@@ -293,7 +355,7 @@ describe('API呼び出し', () => {
     global.fetch.mockResolvedValue({ ok: true, json: async () => ({}) });
     const guest = { ...sampleGuest(), serialNumber: 'SN-1' };
 
-    await updateTicket(guest, sampleEventSettings(), { apiKey: 'key', isPro: true });
+    await updateTicket(guest, sampleEventSettings(), sampleTable(), { apiKey: 'key', isPro: true });
 
     const [url, options] = global.fetch.mock.calls[0];
     expect(url).toContain('/api/passes/SN-1');
@@ -331,7 +393,7 @@ describe('API呼び出し', () => {
     global.fetch.mockRejectedValue(abortError);
 
     await expect(
-      issueTicket(sampleGuest(), sampleEventSettings(), { apiKey: 'key', isPro: true })
+      issueTicket(sampleGuest(), sampleEventSettings(), sampleTable(), { apiKey: 'key', isPro: true })
     ).rejects.toBeInstanceOf(WalletWalletTimeoutError);
   });
 
@@ -339,7 +401,7 @@ describe('API呼び出し', () => {
     global.fetch.mockResolvedValue({ ok: false, status: 429, text: async () => 'rate limited' });
 
     await expect(
-      issueTicket(sampleGuest(), sampleEventSettings(), { apiKey: 'key', isPro: true })
+      issueTicket(sampleGuest(), sampleEventSettings(), sampleTable(), { apiKey: 'key', isPro: true })
     ).rejects.toBeInstanceOf(WalletWalletApiError);
   });
 });

@@ -81,8 +81,10 @@ function buildRelevantDates(guest) {
 // CI-41/CI-42: logoURL/iconURL/stripURLはFree相当では一切含めない。
 // CI-59/60: expirationDaysが渡されればpayloadに含め、なければ(無期限)含めない。
 // CI-62: relevantDates(Lock-Screen Dates)もFree相当では一切含めない。
+// CI-65: テーブル名・色・写真はguestではなくtable(呼び出し元=GuestStoreがguest.tableIdから
+// 解決して渡す)から取る。tableが未割当(null)ならそれぞれ空/eventSettings既定値扱い。
 // このoperationは時刻を読まない(GuestStoreが計算済みの値を渡す、Interface separation参照)。
-export function buildPassPayload(guest, eventSettings, { isPro, expirationDays } = {}) {
+export function buildPassPayload(guest, eventSettings, table, { isPro, expirationDays } = {}) {
   const payload = {
     logoText: deriveLogoText(eventSettings),
     organizationName: deriveOrganizationName(eventSettings),
@@ -90,21 +92,21 @@ export function buildPassPayload(guest, eventSettings, { isPro, expirationDays }
       { label: '集合時刻', value: guest.meetingTime || '' },
       { label: '挙式開始', value: eventSettings.ceremonyStart || '' },
       { label: '披露宴開始', value: eventSettings.receptionStart || '' },
-      { label: 'テーブル', value: guest.seat || '' },
+      { label: 'テーブル', value: table?.name || '' },
     ],
     backFields: guest.backFieldEntries.map((entry) => ({ label: entry.label, value: entry.value })),
   };
 
   if (isPro) {
-    // guest.colorOverrideが入力されていればイベント全体の色より優先する(テーブルごとの色分け用)。
-    const effectiveColor = guest.colorOverride || eventSettings.color;
+    // table.colorが入力されていればイベント全体の色より優先する(テーブルごとの色分け用)。
+    const effectiveColor = table?.color || eventSettings.color;
     if (effectiveColor) {
       payload.color = effectiveColor;
     } else {
       payload.colorPreset = eventSettings.colorPreset;
     }
-    if (guest.stripImageDataUri) {
-      payload.stripURL = guest.stripImageDataUri;
+    if (table?.stripImageDataUri) {
+      payload.stripURL = table.stripImageDataUri;
     }
     if (eventSettings.logoImageDataUri) {
       payload.logoURL = eventSettings.logoImageDataUri;
@@ -132,15 +134,15 @@ export async function checkUsage(apiKey) {
 }
 
 // CI-1〜CI-11: 発行。呼び出し元(GuestStore)がDraft状態であることを保証済みの前提(状態ガードはdomain層の責務)。
-export async function issueTicket(guest, eventSettings, { apiKey, isPro, expirationDays }) {
-  const payload = buildPassPayload(guest, eventSettings, { isPro, expirationDays });
+export async function issueTicket(guest, eventSettings, table, { apiKey, isPro, expirationDays }) {
+  const payload = buildPassPayload(guest, eventSettings, table, { isPro, expirationDays });
   const result = await callApi('/api/passes', { method: 'POST', apiKey, body: payload });
   return { serialNumber: result.serialNumber, ticketUrl: result.shareUrl };
 }
 
 // CI-12〜CI-16: 更新。serialNumberは呼び出し元がIssued状態から取得する。
-export async function updateTicket(guest, eventSettings, { apiKey, isPro, expirationDays }) {
-  const payload = buildPassPayload(guest, eventSettings, { isPro, expirationDays });
+export async function updateTicket(guest, eventSettings, table, { apiKey, isPro, expirationDays }) {
+  const payload = buildPassPayload(guest, eventSettings, table, { isPro, expirationDays });
   await callApi(`/api/passes/${guest.serialNumber}`, { method: 'PUT', apiKey, body: payload });
 }
 

@@ -23,16 +23,14 @@ export function createGuest() {
     state: GuestState.DRAFT,
     checked: false,
     name: '',
-    seat: '',
+    // CI-64: テーブル名・色・写真はguestが直接持たず、Table(src/domain/table.js)を
+    // tableIdで参照する(同じテーブルの全guestで画像を共有し、容量を抑える)。未割当はnull。
+    tableId: null,
     // 集合時刻(ホテル到着時刻)。集合場所は常にホテルフロントで固定のため専用フィールドは持たない。
     meetingTime: '',
     // backFields相当の自由入力リスト({label, value})。着付け予約・メッセージ等、
     // 何を載せるかは新郎新婦が自由に決める(Q2-C/Q4-A/Q6-A)。
     backFieldEntries: [],
-    stripImageDataUri: null,
-    // このguestだけの背景色(16進)。未入力ならeventSettings.color/colorPresetを使う
-    // (テーブルごとに色を変えたい場合、同じテーブルの各guestへ同じ値を入力する)。
-    colorOverride: '',
     // Lock-Screen Dates(Pro限定、WalletWalletのrelevantDates)。ISO8601(+09:00固定)の
     // 文字列、またはどちらも未入力なら''。両方空欄なら設定しない、片方のみ入力なら
     // そちらを単一の日時として設定、両方入力ならStarts〜Endsの期間として設定する
@@ -124,11 +122,9 @@ export function duplicateGuest(guest) {
   return {
     ...createGuest(),
     name: guest.name ? `(copy) ${guest.name}` : '(copy)',
-    seat: guest.seat,
+    tableId: guest.tableId,
     meetingTime: guest.meetingTime,
     backFieldEntries: guest.backFieldEntries.map((entry) => ({ ...entry })),
-    stripImageDataUri: guest.stripImageDataUri,
-    colorOverride: guest.colorOverride,
     lockScreenStart: guest.lockScreenStart,
     lockScreenEnd: guest.lockScreenEnd,
   };

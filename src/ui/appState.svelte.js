@@ -12,6 +12,7 @@ export function createAppState() {
   const shareable = createShareableState(store);
 
   let guests = $state(store.getGuests());
+  let tables = $state(store.getTables());
   let apiKey = $state(store.getApiKey());
   let eventSettings = $state(store.getEventSettings());
   let usage = $state(null); // {count, limit, remaining, resetDate, plan, isPro}
@@ -20,6 +21,7 @@ export function createAppState() {
 
   function refresh() {
     guests = store.getGuests();
+    tables = store.getTables();
     apiKey = store.getApiKey();
     eventSettings = store.getEventSettings();
   }
@@ -82,6 +84,29 @@ export function createAppState() {
     refresh();
   }
 
+  function addTable() {
+    const t = store.addTable();
+    refresh();
+    return t;
+  }
+
+  function duplicateTable(id) {
+    const t = store.duplicateTable(id);
+    refresh();
+    return t;
+  }
+
+  function updateTableFields(id, fields) {
+    const t = store.updateTableFields(id, fields);
+    refresh();
+    return t;
+  }
+
+  function deleteTable(id) {
+    store.deleteTable(id);
+    refresh();
+  }
+
   // CI-3(Q6): 事前チェックでの不足、CI-34: EventSettings未完成は、この呼び出し元が捕捉して表示する。
   // FreePlanImageDataLossError/IncompatibleColorForFreePlanErrorはUI側(GuestList)で
   // confirm()等の判断が必要なため、ここでは変換せずそのまま投げる。
@@ -124,6 +149,9 @@ export function createAppState() {
     get guests() {
       return guests;
     },
+    get tables() {
+      return tables;
+    },
     get apiKey() {
       return apiKey;
     },
@@ -147,6 +175,10 @@ export function createAppState() {
     updateGuestFields,
     setChecked,
     deleteGuest,
+    addTable,
+    duplicateTable,
+    updateTableFields,
+    deleteTable,
     issueBatch,
     updateTicket,
     revokeTicket,
