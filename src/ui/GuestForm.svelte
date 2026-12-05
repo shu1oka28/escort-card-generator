@@ -3,6 +3,7 @@
   import CropDialog from './CropDialog.svelte';
   import { STRIP_PROFILE } from '../media/imageProcessor.js';
   import { FreePlanImageDataLossError } from '../domain/guestStore.js';
+  import { toJstIsoString } from '../domain/eventSettings.js';
 
   let { app, guest } = $props();
 
@@ -19,6 +20,15 @@
   $effect(() => {
     draft = { ...guest };
   });
+
+  // <input type="datetime-local">表示用。保存形式(ISO8601 + "+09:00")の先頭16文字と一致する。
+  const lockScreenStartLocalValue = $derived((draft.lockScreenStart || '').slice(0, 16));
+  const lockScreenEndLocalValue = $derived((draft.lockScreenEnd || '').slice(0, 16));
+
+  // CI-54/55と同じ: ブラウザのタイムゾーンに依存せず、常にJST(+09:00)として解釈して保存する。
+  function handleLockScreenChange(field, value) {
+    commitField(field, toJstIsoString(value));
+  }
 
   let showCropDialog = $state(false);
   let pendingFile = $state(null);
@@ -92,6 +102,8 @@
       backFieldEntries: draft.backFieldEntries,
       stripImageDataUri: draft.stripImageDataUri,
       colorOverride: draft.colorOverride,
+      lockScreenStart: draft.lockScreenStart,
+      lockScreenEnd: draft.lockScreenEnd,
     };
     try {
       await app.updateTicket(guest.id, fields);
@@ -192,6 +204,29 @@
         {/if}
       </div>
     </label>
+    <fieldset class="lock-screen-dates">
+      <legend>
+        Lock-Screen Dates(ロック画面に表示する期間、任意。両方空欄なら設定しない。片方のみ入力なら単一の日時として、両方入力なら期間として設定されます)
+      </legend>
+      <label>
+        Starts
+        <input
+          type="datetime-local"
+          value={lockScreenStartLocalValue}
+          oninput={(e) => handleLockScreenChange('lockScreenStart', e.currentTarget.value)}
+          disabled={isRevoked}
+        />
+      </label>
+      <label>
+        Ends
+        <input
+          type="datetime-local"
+          value={lockScreenEndLocalValue}
+          oninput={(e) => handleLockScreenChange('lockScreenEnd', e.currentTarget.value)}
+          disabled={isRevoked}
+        />
+      </label>
+    </fieldset>
     <label>
       写真(strip image、{STRIP_PROFILE.aspectRatio}:1にトリミングされます)
       <input type="file" accept="image/*" onchange={handleFileSelected} disabled={isRevoked} />
@@ -247,10 +282,19 @@
   input {
     padding: 0.4rem;
   }
-  .back-field-entries {
+  .back-field-entries,
+  .lock-screen-dates {
     border: 1px solid #ddd;
     border-radius: 0.25rem;
     padding: 0.5rem;
+  }
+  .lock-screen-dates {
+    display: flex;
+    gap: 0.8rem;
+  }
+  .lock-screen-dates legend {
+    font-size: 0.85rem;
+    color: #666;
   }
   .entry-row {
     display: flex;

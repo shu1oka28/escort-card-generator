@@ -62,6 +62,17 @@ function deriveOrganizationName(eventSettings) {
   return `${eventSettings.weddingDate} Wedding Party`;
 }
 
+// CI-62: Lock-Screen Dates(relevantDates、Pro限定)。両方空欄なら設定しない、片方のみ
+// 入力なら単一の{date}として設定、両方入力なら{startDate, endDate}の期間として設定する。
+function buildRelevantDates(guest) {
+  const { lockScreenStart, lockScreenEnd } = guest;
+  if (!lockScreenStart && !lockScreenEnd) return null;
+  if (lockScreenStart && lockScreenEnd) {
+    return [{ startDate: lockScreenStart, endDate: lockScreenEnd }];
+  }
+  return [{ date: lockScreenStart || lockScreenEnd }];
+}
+
 // CI-40/CI-27: 氏名相当のフィールドは一切含めない(このoperationのみがこの保証を持つ唯一の場所)。
 // CI-36: Free相当はcolorPresetのみ、Pro相当はcolorのみを送る。
 // CI-37: primaryFieldsは使わない。
@@ -69,6 +80,7 @@ function deriveOrganizationName(eventSettings) {
 // CI-39: backFieldsはguest.backFieldEntriesをそのまま変換したもの(changeMessageは付与しない)。
 // CI-41/CI-42: logoURL/iconURL/stripURLはFree相当では一切含めない。
 // CI-59/60: expirationDaysが渡されればpayloadに含め、なければ(無期限)含めない。
+// CI-62: relevantDates(Lock-Screen Dates)もFree相当では一切含めない。
 // このoperationは時刻を読まない(GuestStoreが計算済みの値を渡す、Interface separation参照)。
 export function buildPassPayload(guest, eventSettings, { isPro, expirationDays } = {}) {
   const payload = {
@@ -99,6 +111,10 @@ export function buildPassPayload(guest, eventSettings, { isPro, expirationDays }
     }
     if (eventSettings.iconImageDataUri) {
       payload.iconURL = eventSettings.iconImageDataUri;
+    }
+    const relevantDates = buildRelevantDates(guest);
+    if (relevantDates) {
+      payload.relevantDates = relevantDates;
     }
   } else {
     payload.colorPreset = eventSettings.colorPreset;

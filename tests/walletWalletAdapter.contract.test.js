@@ -156,6 +156,55 @@ describe('CI-61: guest.colorOverrideはeventSettings.colorより優先される'
   });
 });
 
+describe('CI-62: Lock-Screen Dates(relevantDates)の出し分け', () => {
+  it('Pro相当でStarts/Endsが両方入力されていれば{startDate, endDate}の期間として設定する', () => {
+    const payload = buildPassPayload(
+      sampleGuest({ lockScreenStart: '2026-12-19T11:00:00+09:00', lockScreenEnd: '2026-12-19T17:00:00+09:00' }),
+      sampleEventSettings(),
+      { isPro: true }
+    );
+    expect(payload.relevantDates).toEqual([
+      { startDate: '2026-12-19T11:00:00+09:00', endDate: '2026-12-19T17:00:00+09:00' },
+    ]);
+  });
+
+  it('Pro相当でStartsのみ入力されていれば単一の{date}として設定する', () => {
+    const payload = buildPassPayload(
+      sampleGuest({ lockScreenStart: '2026-12-19T11:00:00+09:00', lockScreenEnd: '' }),
+      sampleEventSettings(),
+      { isPro: true }
+    );
+    expect(payload.relevantDates).toEqual([{ date: '2026-12-19T11:00:00+09:00' }]);
+  });
+
+  it('Pro相当でEndsのみ入力されていれば単一の{date}として設定する', () => {
+    const payload = buildPassPayload(
+      sampleGuest({ lockScreenStart: '', lockScreenEnd: '2026-12-19T17:00:00+09:00' }),
+      sampleEventSettings(),
+      { isPro: true }
+    );
+    expect(payload.relevantDates).toEqual([{ date: '2026-12-19T17:00:00+09:00' }]);
+  });
+
+  it('両方空欄ならrelevantDatesキー自体を含めない', () => {
+    const payload = buildPassPayload(
+      sampleGuest({ lockScreenStart: '', lockScreenEnd: '' }),
+      sampleEventSettings(),
+      { isPro: true }
+    );
+    expect(payload.relevantDates).toBeUndefined();
+  });
+
+  it('Free相当ではStarts/Endsが入力されていてもrelevantDatesを含めない', () => {
+    const payload = buildPassPayload(
+      sampleGuest({ lockScreenStart: '2026-12-19T11:00:00+09:00', lockScreenEnd: '2026-12-19T17:00:00+09:00' }),
+      sampleEventSettings(),
+      { isPro: false }
+    );
+    expect(payload.relevantDates).toBeUndefined();
+  });
+});
+
 // CI-41/CI-42: Free相当では画像系フィールド(strip/logo/icon)を一切含めない
 describe('CI-41/CI-42: プランに応じた画像フィールドの出し分け', () => {
   const eventSettingsWithImages = sampleEventSettings({

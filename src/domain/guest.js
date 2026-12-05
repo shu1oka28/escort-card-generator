@@ -33,6 +33,12 @@ export function createGuest() {
     // このguestだけの背景色(16進)。未入力ならeventSettings.color/colorPresetを使う
     // (テーブルごとに色を変えたい場合、同じテーブルの各guestへ同じ値を入力する)。
     colorOverride: '',
+    // Lock-Screen Dates(Pro限定、WalletWalletのrelevantDates)。ISO8601(+09:00固定)の
+    // 文字列、またはどちらも未入力なら''。両方空欄なら設定しない、片方のみ入力なら
+    // そちらを単一の日時として設定、両方入力ならStarts〜Endsの期間として設定する
+    // (呼び出し元=adapterの責務、ここでは保持するだけ)。
+    lockScreenStart: '',
+    lockScreenEnd: '',
     serialNumber: null,
     ticketUrl: null,
   };
@@ -123,5 +129,7 @@ export function duplicateGuest(guest) {
     backFieldEntries: guest.backFieldEntries.map((entry) => ({ ...entry })),
     stripImageDataUri: guest.stripImageDataUri,
     colorOverride: guest.colorOverride,
+    lockScreenStart: guest.lockScreenStart,
+    lockScreenEnd: guest.lockScreenEnd,
   };
 }

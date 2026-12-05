@@ -218,6 +218,16 @@ describe('issueBatch', () => {
     expect(issueTicket).not.toHaveBeenCalled();
   });
 
+  it('Free相当でguest.lockScreenStart/EndがあるとFreePlanImageDataLossErrorになる(CI-62)', async () => {
+    const { store, issueTicket } = makeStore({ remaining: 10, plan: 'free' });
+    const g = store.addGuest();
+    store.updateGuestFields(g.id, { lockScreenStart: '2026-12-19T11:00:00+09:00' });
+    store.setChecked(g.id, true);
+
+    await expect(store.issueBatch([g.id])).rejects.toBeInstanceOf(FreePlanImageDataLossError);
+    expect(issueTicket).not.toHaveBeenCalled();
+  });
+
   it('Free相当でロゴ/アイコンが設定されている場合もFreePlanImageDataLossErrorになる', async () => {
     const { store, issueTicket } = makeStore({ remaining: 10, plan: 'free' });
     store.updateEventSettings({ logoImageDataUri: 'data:image/png;base64,LOGO' });
